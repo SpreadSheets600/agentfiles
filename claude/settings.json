@@ -32,5 +32,16 @@
   "timeFormat": "12-hour",
   "theme": "auto",
   "attribution": false,
-  "bashOutputMaxChars": 12000
+  "bashOutputMaxChars": 12000,
+  "skillOverrides": {
+    "build-design-system": "user-invocable-only",
+    "component-docs": "user-invocable-only",
+    "design-system-boss": "user-invocable-only",
+    "find-skills": "user-invocable-only",
+    "make-font": "user-invocable-only",
+    "make-logo": "user-invocable-only",
+    "make-motion": "user-invocable-only",
+    "migrate-design-system": "user-invocable-only",
+    "token-mapping": "user-invocable-only"
+  }
 }

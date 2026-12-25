@@ -49,6 +49,7 @@ name private repos.
 - **Design:** `DESIGN.md` is read only for UI work and outranks design skills.
 - **Project memory:** lasting projects keep `CONTEXT.md`, `RESEARCH.md` and `DESIGN.md`, started from `agents/templates/`.
 - **Tokens:** Claude Code compacts at 200k tokens, and shell output over 12,000 characters goes to a file.
+  Design-system, `make-*` and `find-skills` skills run only from their slash command in Claude Code, so they add nothing to a new session.
 
 ## Skills
 
@@ -75,7 +76,6 @@ name private repos.
 | ponytail | always on, keeps changes small | [ponytail](https://github.com/DietrichGebert/ponytail) |
 | unslop | `/unslop:unslop` for UI that looks generic | [unslop](https://github.com/heydamir/unslop) |
 | frontend-design | loads itself for new UI | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
-| rust-analyzer-lsp | Rust code intelligence | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
 
 ## Tools
 

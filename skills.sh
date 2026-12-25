@@ -26,7 +26,6 @@ done
 
 for plugin in \
   mattpocock-skills@claude-plugins-official \
-  rust-analyzer-lsp@claude-plugins-official \
   frontend-design@claude-plugins-official \
   pstack@cursor-plugins \
   ponytail@ponytail \
