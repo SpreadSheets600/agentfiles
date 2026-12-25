@@ -89,6 +89,10 @@ name private repos.
 
 ## T3 Code
 
+<div align="center">
+  <img src=".github/images/t3-code.png" alt="T3 Code with the Cloudbreaker Cosmos theme: dark blurred flower background, obsidian glass panels, crimson accents, paced usage bars, and CPU, memory and disk ring gauges" width="100%"/>
+</div>
+
 `install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo at 15%
 opacity with a light blur, glass panels, crimson accents and restyled usage panels.
 
