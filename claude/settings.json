@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "model": "sonnet",
+  "statusLine": {
+    "type": "command",
+    "command": "python3 ~/.claude/statusline-command.py"
+  },
+  "modelSettings": {
+    "claude-sonnet-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    },
+    "claude-opus-5-6": {
+      "autoCompactWindow": 200000
+    }
+  },
+  "pluginConfigs": {
+    "ponytail@ponytail": {
+      "options": {
+        "ledger": true,
+        "sendNames": true
+      }
+    }
+  },
+  "autoUpdatesChannel": "stable",
+  "timeFormat": "12-hour",
+  "theme": "auto",
+  "attribution": false,
+  "bashOutputMaxChars": 12000
+}

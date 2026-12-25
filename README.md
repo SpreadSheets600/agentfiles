@@ -1,0 +1,101 @@
+# agentfiles
+
+<div align="center">
+  <img src=".github/images/design-guide.png" alt="Sample screen built from the design guide: dark bento tiles around a line drawing of nested corners, with a glass dock below" width="100%"/>
+</div>
+
+> [!NOTE]
+> My coding agent setup, the companion to my
+> [Dotfiles](https://github.com/SpreadSheets600/Dotfiles). One set of rules and
+> one design guide shared by Claude Code, Codex and OpenCode, plus the skills,
+> plugins and T3 Code theme I use.
+
+## Install
+
+```bash
+git clone https://github.com/SpreadSheets600/agentfiles ~/agentfiles
+cd ~/agentfiles
+./install.sh --dry-run    # show what would happen
+./install.sh              # back up conflicts, then link and merge
+./skills.sh               # install skills and plugins from their sources
+```
+
+Replaced files are kept in `~/.local/state/agentfiles-backups/<timestamp>/`.
+Needs `bash`, `git`, `python3`, Node.js for `npx`, and the `claude` CLI for plugins.
+
+> [!WARNING]
+> `claude/settings.json` turns on Claude Code's auto permission mode, which runs
+> many actions without asking. Remove `permissions` from it if you don't want that.
+
+## Layout
+
+| Repo path | Target | How |
+| :-- | :-- | :-- |
+| `agents/AGENTS.md` | `~/.agents/AGENTS.md`, then `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.config/opencode/AGENTS.md` | link |
+| `agents/DESIGN.md` | `~/.agents/DESIGN.md` | link |
+| `agents/templates/` | `~/.agents/templates` | link |
+| `claude/statusline-command.py` | `~/.claude/statusline-command.py` | link |
+| `claude/rules/pstack-models.md` | `~/.claude/rules/pstack-models.md` | link |
+| `claude/settings.json` | `~/.claude/settings.json` | merge, other keys stay |
+| `codex/config.toml` | `~/.codex/config.toml` | copy, only if missing |
+| `t3/themes/` | `~/.t3/userdata/themes` | copy |
+
+Settings are not linked because the apps write to them, and what they write can
+name private repos.
+
+## How it works
+
+- **Rules:** `AGENTS.md` loads in every session, so it stays short. A project's own file wins.
+- **Design:** `DESIGN.md` is read only for UI work and outranks design skills.
+- **Project memory:** lasting projects keep `CONTEXT.md`, `RESEARCH.md` and `DESIGN.md`, started from `agents/templates/`.
+- **Tokens:** Claude Code compacts at 200k tokens, and shell output over 12,000 characters goes to a file.
+
+## Skills
+
+| Skill | Use it for | Source |
+| :-- | :-- | :-- |
+| `design-taste-frontend` | new UI and landing pages | [taste-skill](https://github.com/Leonxlnx/taste-skill) |
+| `taste-copywriting` | website and interface copy | [taste-skill](https://github.com/Leonxlnx/taste-skill) |
+| `ui-review` | reviewing a screen before shipping | [design.how](https://design.how) |
+| `design-system-boss` | whole-app design system work | [design.how](https://design.how) |
+| `build-design-system`, `migrate-design-system` | making a design system, moving an app onto one | [design.how](https://design.how) |
+| `token-mapping`, `component-docs` | token audits, component docs | [design.how](https://design.how) |
+| `make-logo`, `make-font`, `make-motion` | logos, fonts, product videos | [design.how](https://design.how) |
+| `agent-browser` | driving a browser | [agent-browser](https://github.com/vercel-labs/agent-browser) |
+| `find-skills` | finding more skills | [skills](https://github.com/vercel-labs/skills) |
+| `quiet-md` | my Quiet notes library | [quiet-md](https://github.com/s1dashu/quiet-md) |
+| `napkin` | a small per-repo runbook | [napkin](https://github.com/blader/napkin) |
+
+## Claude Code plugins
+
+| Plugin | Start with | Source |
+| :-- | :-- | :-- |
+| pstack | `/pstack:poteto-mode` for bugs and risky work | [cursor/plugins](https://github.com/cursor/plugins) |
+| mattpocock-skills | `/mattpocock-skills:grill-with-docs` for unclear ideas | [mattpocock/skills](https://github.com/mattpocock/skills) |
+| ponytail | always on, keeps changes small | [ponytail](https://github.com/DietrichGebert/ponytail) |
+| unslop | `/unslop:unslop` for UI that looks generic | [unslop](https://github.com/heydamir/unslop) |
+| frontend-design | loads itself for new UI | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
+| rust-analyzer-lsp | Rust code intelligence | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
+
+## Tools
+
+| Tool | Role |
+| :-- | :-- |
+| [T3 Code](https://github.com/pingdotgg/t3code) | the app I run every agent from |
+| Claude Code, Codex, OpenCode | the agents |
+| [agent-browser](https://github.com/vercel-labs/agent-browser) | browser checks and screenshots |
+| `gh`, `git`, `rg` | issues and PRs, history, search |
+| `uv`, `bun`, `node` | Python and JavaScript |
+
+## T3 Code
+
+`install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo at 15%
+opacity with a light blur, glass panels, crimson accents and restyled usage panels.
+
+1. Pick **Cloudbreaker Cosmos** in **Settings → Appearance**.
+2. Open a thread, right-click the thread details card and tick **Machine load**,
+   **Context window** and **Usage limits**.
+
+The theme is based on [Cloudbreaker](https://github.com/Haaris-7/Cloudbreaker) by
+Haaris-7, under the MIT license in [`t3/themes/LICENSE`](t3/themes/LICENSE). It
+overrides T3 Code's own CSS classes, so an app update can break parts of it.

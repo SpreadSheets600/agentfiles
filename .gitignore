@@ -1,0 +1,14 @@
+# ==== secrets and local state ====
+.env*
+auth.json
+.credentials.json
+settings.local.json
+
+# ==== backups & logs ====
+*.bak
+*.log
+
+# ==== OS junk ====
+.DS_Store
+Thumbs.db
+__pycache__/
