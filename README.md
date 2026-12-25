@@ -49,6 +49,7 @@ name private repos.
 - **Design:** `DESIGN.md` is read only for UI work and outranks design skills.
 - **Project memory:** lasting projects keep `CONTEXT.md`, `RESEARCH.md` and `DESIGN.md`, started from `agents/templates/`.
 - **Tokens:** Claude Code compacts at 200k tokens, and shell output over 12,000 characters goes to a file.
+  Design-system, `make-*` and `find-skills` skills run only from their slash command in Claude Code, so they add nothing to a new session.
 
 ## Skills
 
@@ -75,7 +76,6 @@ name private repos.
 | ponytail | always on, keeps changes small | [ponytail](https://github.com/DietrichGebert/ponytail) |
 | unslop | `/unslop:unslop` for UI that looks generic | [unslop](https://github.com/heydamir/unslop) |
 | frontend-design | loads itself for new UI | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
-| rust-analyzer-lsp | Rust code intelligence | [claude-plugins-official](https://github.com/anthropics/claude-plugins-official) |
 
 ## Tools
 
@@ -88,6 +88,10 @@ name private repos.
 | `uv`, `bun`, `node` | Python and JavaScript |
 
 ## T3 Code
+
+<div align="center">
+  <img src=".github/images/t3-code.png" alt="T3 Code with the Cloudbreaker Cosmos theme: dark blurred flower background, obsidian glass panels, crimson accents, paced usage bars, and CPU, memory and disk ring gauges" width="100%"/>
+</div>
 
 `install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo at 15%
 opacity with a light blur, glass panels, crimson accents and restyled usage panels.
