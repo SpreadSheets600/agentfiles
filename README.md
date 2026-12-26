@@ -63,7 +63,6 @@ name private repos.
 | `build-design-system`, `migrate-design-system` | making a design system, moving an app onto one | [design.how](https://design.how) |
 | `token-mapping`, `component-docs` | token audits, component docs | [design.how](https://design.how) |
 | `make-logo`, `make-font`, `make-motion` | logos, fonts, product videos | [design.how](https://design.how) |
-| `agent-browser` | driving a browser | [agent-browser](https://github.com/vercel-labs/agent-browser) |
 | `find-skills` | finding more skills | [skills](https://github.com/vercel-labs/skills) |
 | `quiet-md` | my Quiet notes library | [quiet-md](https://github.com/s1dashu/quiet-md) |
 | `napkin` | a small per-repo runbook | [napkin](https://github.com/blader/napkin) |

@@ -10,7 +10,6 @@ skills() {
 
 skills https://design.how '*'
 skills Leonxlnx/taste-skill design-taste-frontend taste-copywriting
-skills vercel-labs/agent-browser agent-browser
 skills vercel-labs/skills find-skills
 skills s1dashu/quiet-md quiet-md
 skills blader/napkin napkin
