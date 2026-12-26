@@ -39,6 +39,7 @@ Needs `bash`, `git`, `python3`, Node.js for `npx`, and the `claude` CLI for plug
 | `claude/settings.json` | `~/.claude/settings.json` | merge, other keys stay |
 | `codex/config.toml` | `~/.codex/config.toml` | copy, only if missing |
 | `t3/themes/` | `~/.t3/userdata/themes` | copy |
+| `t3/frontend/` | a patched T3 Code checkout | run `t3/frontend/setup.sh` yourself |
 
 Settings are not linked because the apps write to them, and what they write can
 name private repos.
@@ -90,11 +91,12 @@ name private repos.
 ## T3 Code
 
 <div align="center">
-  <img src=".github/images/t3-code.png" alt="T3 Code with the Cloudbreaker Cosmos theme: dark blurred flower background, obsidian glass panels, crimson accents, paced usage bars, and CPU, memory and disk ring gauges" width="100%"/>
+  <img src=".github/images/t3-code.png" alt="T3 Code with the Cloudbreaker Cosmos theme and my frontend, showing demo data: dark flower background glowing through glass panels, CPU, memory and disk rings in one row, a finished turn card, and a smiling character for the agent" width="100%"/>
 </div>
 
-`install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo at 15%
-opacity with a light blur, glass panels, crimson accents and restyled usage panels.
+`install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo, dimmed
+and lightly blurred with the green turned to near-black, crimson accents, restyled usage
+panels, and black glass that lets the flowers glow through. The CPU, memory and disk rings turn amber from 85%.
 
 1. Pick **Cloudbreaker Cosmos** in **Settings → Appearance**.
 2. Open a thread, right-click the thread details card and tick **Machine load**,
@@ -103,3 +105,28 @@ opacity with a light blur, glass panels, crimson accents and restyled usage pane
 The theme is based on [Cloudbreaker](https://github.com/Haaris-7/Cloudbreaker) by
 Haaris-7, under the MIT license in [`t3/themes/LICENSE`](t3/themes/LICENSE). It
 overrides T3 Code's own CSS classes, so an app update can break parts of it.
+
+### My frontend
+
+`t3/frontend/custom-frontend.patch` changes the app itself:
+
+- A character with googly eyes for each agent in the thread details panel. It reads,
+  types, searches or runs tests along with the agent, and worries when tests fail.
+- A card under a finished turn with the files changed, the test result, and buttons to
+  review, commit or fix the tests.
+- **Pick up where you left off** on a new thread, with threads that wait for you.
+- Tool calls in a row fold into one line while an agent works.
+- The message box glides down on the first message, and new cards ease in. All of this
+  holds still when the system asks for reduced motion.
+
+It needs `git` and [Vite+](https://viteplus.dev/guide/). On Windows, use Git Bash.
+
+```bash
+./t3/frontend/setup.sh ~/t3code-custom    # clone T3 Code, apply the patch, install
+cd ~/t3code-custom && vp run dev:web
+```
+
+Then open **View → Use Custom Frontend…** in T3 Code and paste the Local URL.
+
+The patch fits T3 Code `v0.1.19-nightly.20261226.6820` and may not apply to another
+version. T3 Code is under the MIT license in [`t3/frontend/LICENSE`](t3/frontend/LICENSE).
