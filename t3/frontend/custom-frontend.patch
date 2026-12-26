@@ -1,0 +1,2722 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 7934a470..96f750dd 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -88,7 +88,7 @@ import {
+   AuthPreviewOperateScope,
+   AuthTerminalOperateScope,
+ } from "@t3tools/contracts/auth";
+-import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+ import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
+ import type {
+   ResponseContextRecord,
+@@ -135,6 +135,9 @@ import { useChatShortcuts } from "./chat/useChatShortcuts";
+ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+ import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
+ import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
++import { DraftHeroPickUps } from "./chat/DraftHeroPickUps";
++import { FinishedTurnCard } from "./chat/FinishedTurnCard";
++import { deriveAgentCrew, MAIN_CREW_ID, type CrewMember } from "./chat/agentCrew.logic";
+ import { ChatBannerLane } from "./chat/ChatBannerLane";
+ import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+@@ -232,6 +235,7 @@ import { useTheme } from "../hooks/useTheme";
+ import { copyActiveReference } from "../lib/copyThreadReference";
+ import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
+ import { useMediaQuery } from "../hooks/useMediaQuery";
++import { useSeenInThread } from "../hooks/useSeenInThread";
+ import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
+ import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
+ import { PopoverCreateHandle } from "./ui/popover";
+@@ -377,6 +381,7 @@ import {
+   buildComposerPromptHistoryEntries,
+   type ComposerPromptHistory,
+ } from "./chat/composerPromptHistory";
++import { useDiffPanelStore } from "../diffPanelStore";
+ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+ import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
+ import { pendingDraftWork } from "./chat/pendingDraftWork";
+@@ -502,6 +507,8 @@ import {
+   makeThreadErrorSetter,
+ } from "./ChatView.logic";
+ 
++/** The composer still glides on a first send when panel animations are off, their default. */
++const FIRST_SEND_GLIDE_MS = 320;
+ const EMPTY_PROVIDERS: ServerProvider[] = [];
+ const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
+   "preparing",
+@@ -2016,14 +2023,16 @@ export default function ChatView(props: ChatViewProps) {
+     backgroundSubmissionPending,
+     hasWorktreeSetupCard: worktreeSetup !== null,
+   });
++  const firstSendHere = useSeenInThread(activeThreadKey, isDraftHeroState) && !isDraftHeroState;
++  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+   const {
+     transitionGroupRef: draftHeroTransitionGroupRef,
+     composerAnchorRef: draftHeroComposerAnchorRef,
+     captureComposerRect: captureDraftHeroComposerRect,
+   } = useDraftHeroLayoutTransition(
+     isDraftHeroState,
+-    panelAnimationsActive,
+-    panelAnimationDurationMs,
++    panelAnimationsActive || (firstSendHere && !prefersReducedMotion),
++    panelAnimationsActive ? panelAnimationDurationMs : FIRST_SEND_GLIDE_MS,
+   );
+   const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
+   // The revert dialog reads only checkpoints, which keep their identity through tool updates.
+@@ -2296,6 +2305,12 @@ export default function ChatView(props: ChatViewProps) {
+     scheduleComposerFocusStable();
+   };
+   const insertArtifactTemplateStable = useStableCallback(insertArtifactTemplate);
++  const askToFixTests = () => {
++    const prompt = gt`The tests are failing. Find out why and fix them.`;
++    composerRef.current?.insertTextAtEnd(prompt, { ensureLeadingBoundary: true });
++    scheduleComposerFocusStable();
++  };
++  const askToFixTestsStable = useStableCallback(askToFixTests);
+   const sendAppMessage = async (text: string) => {
+     if (!isServerThread || activeThreadId === null) {
+       throw new Error(gt`Messages from apps need a started thread.`);
+@@ -2461,6 +2476,14 @@ export default function ChatView(props: ChatViewProps) {
+       : hasActiveSubagents
+         ? ("running" as const)
+         : null;
++  const awaitingUser =
++    activePendingApproval !== null
++      ? ("approval" as const)
++      : activePendingUserInput !== null ||
++          // A secret request has no runtime request; the shell carries it.
++          activeThreadShell?.hasPendingUserInput === true
++        ? ("input" as const)
++        : null;
+   const proactiveSubagents =
+     isServerThread && !embedded
+       ? deriveProactiveSubagentsKey({
+@@ -3956,6 +3979,24 @@ export default function ChatView(props: ChatViewProps) {
+   const threadOwesWorkStable = useStableCallback(
+     () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
+   );
++  const openCrewMember = (member: CrewMember) => {
++    if (member.id === MAIN_CREW_ID) {
++      // An approval or question sits in the composer, under the newest message.
++      scrollToEnd(true);
++      focusComposerStable();
++    } else if (member.thread !== null) {
++      void onOpenRelatedThreadStable(member.thread.threadId, member.thread.environmentId);
++    } else {
++      addSubagentsSurfaceStable();
++    }
++  };
++  const reviewTurnStable = useStableCallback((runId: RunId) => {
++    if (activeThreadRef === null) return;
++    addDiffSurfaceStable();
++    // After opening, which shows the branch's changes.
++    useDiffPanelStore.getState().selectTurn(activeThreadRef, runId);
++  });
++  const openCrewMemberStable = useStableCallback(openCrewMember);
+   const scrollToEndSummary =
+     [
+       childInputNow?.waitingLabel ?? null,
+@@ -3971,9 +4012,26 @@ export default function ChatView(props: ChatViewProps) {
+     ]
+       .filter((part) => part !== null)
+       .join(" · ") || null;
+-  // The end of the timeline holds the thread's present and next turns: what it is doing now,
+-  // its lifecycle status, guest messages awaiting you, then your queued messages.
++  const finishedRun =
++    isServerThread &&
++    !embedded &&
++    !isWorking &&
++    latestRunSettled &&
++    activeLatestRun?.status === "completed" &&
++    awaitingUser === null &&
++    pendingHandoff === null &&
++    !hasThreadNow &&
++    !hasQueuedTurns &&
++    threadStatusLine === null
++      ? activeLatestRun
++      : null;
++  const workedHere = useSeenInThread(activeThreadKey, isWorking);
++  const finishedCheckpoint =
++    finishedRun && turnDiffSummaries.find((summary) => summary.runId === finishedRun.runId);
++  // The end of the timeline holds the thread's present and next turns: how the last one went, what
++  // it is doing now, its lifecycle status, guest messages awaiting you, then your queued messages.
+   const timelineFooter =
++    finishedRun === null &&
+     !mergeBackPending &&
+     !hasThreadNow &&
+     threadStatusLine === null &&
+@@ -3984,6 +4042,19 @@ export default function ChatView(props: ChatViewProps) {
+     ) : (
+       <>
+         {pendingHandoff}
++        {finishedRun && activeThreadRef ? (
++          <FinishedTurnCard
++            key={finishedRun.runId}
++            threadRef={activeThreadRef}
++            runId={finishedRun.runId}
++            checkpoint={finishedCheckpoint ?? undefined}
++            gitCwd={isGitRepo ? gitCwd : null}
++            projectName={activeProject?.title ?? ""}
++            onReview={diffAvailable ? reviewTurnStable : null}
++            justFinished={workedHere}
++            onFixTests={canOperateThread && composerMounted ? askToFixTestsStable : null}
++          />
++        ) : null}
+         {mergeBackPending ? (
+           <div className="chat-content-lane">
+             <PendingMergeBackRow />
+@@ -4309,7 +4380,10 @@ export default function ChatView(props: ChatViewProps) {
+                 if (!event.isPrimary || event.button !== 0) return;
+                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
+               }}
+-              className="relative flex min-h-0 flex-1 flex-col bg-background"
++              className={cn(
++                "relative flex min-h-0 flex-1 flex-col bg-background",
++                firstSendHere && "motion-safe:animate-settle-in",
++              )}
+             >
+               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
+                 <ThreadTimeline
+@@ -4339,15 +4413,7 @@ export default function ChatView(props: ChatViewProps) {
+                   isWorking={isWorking}
+                   runlessWorkActive={runlessWorkStartedAt !== null}
+                   isCompacting={isCompacting}
+-                  awaitingUser={
+-                    activePendingApproval !== null
+-                      ? "approval"
+-                      : activePendingUserInput !== null ||
+-                          // A secret request has no runtime request; the shell carries it.
+-                          activeThreadShell?.hasPendingUserInput === true
+-                        ? "input"
+-                        : null
+-                  }
++                  awaitingUser={awaitingUser}
+                   awaitingRequestId={
+                     activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                   }
+@@ -4371,6 +4437,7 @@ export default function ChatView(props: ChatViewProps) {
+                     : {})}
+                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
+                   isPreparingWorktree={isPreparingWorktree}
++                  mergeActiveTools
+                   footer={timelineFooter}
+                   footerStatus={
+                     shownThreadSyncPhase === null ? null : (
+@@ -4783,11 +4850,14 @@ export default function ChatView(props: ChatViewProps) {
+                           </div>
+                         </div>
+                       </ComposerSurface.Shell>
+-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
++                      {isDraftHeroState ? (
+                         // Out of flow, like the headline, so a notice never moves the centered composer.
+                         // Short windows keep the notice in flow so it can use the space above.
+                         <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
+-                          <ComposerBannerStack items={composerBannerItems} detached />
++                          {composerBannerItems.length > 0 ? (
++                            <ComposerBannerStack items={composerBannerItems} detached />
++                          ) : null}
++                          <DraftHeroPickUps />
+                         </div>
+                       ) : null}
+                     </div>
+@@ -4891,6 +4961,21 @@ export default function ChatView(props: ChatViewProps) {
+                     contextWindow: activeContextWindow,
+                   }}
+                   taskList={detailsTaskList}
++                  crew={
++                    isServerThread
++                      ? deriveAgentCrew({
++                          threadId: activeThread.id,
++                          name: selectedProviderEntry?.displayName ?? null,
++                          isWorking,
++                          awaitingUser: awaitingUser !== null,
++                          lastRun: activeLatestRun,
++                          subagents: projectedSubagents,
++                          childShells: childSubagentShells,
++                          requests: subagentRequests,
++                        })
++                      : null
++                  }
++                  onOpenCrewMember={openCrewMemberStable}
+                 />
+ 
+                 <PullRequestThreadDialogHost
+diff --git a/apps/web/src/components/GitActionsControl.tsx b/apps/web/src/components/GitActionsControl.tsx
+index fca4de98..c9a005a9 100644
+--- a/apps/web/src/components/GitActionsControl.tsx
++++ b/apps/web/src/components/GitActionsControl.tsx
+@@ -161,6 +161,8 @@ interface GitActionsViewProps {
+   compact?: boolean;
+   showActions?: boolean;
+   showChanges?: boolean;
++  /** One button that opens the commit dialog, shown while there is something to commit. */
++  commitButton?: boolean;
+   onOpenChanges?: () => void;
+   workspaceMutationId?: string | null;
+ }
+@@ -1030,6 +1032,7 @@ function CheckoutGitActionsControl({
+   compact = false,
+   showActions = true,
+   showChanges = true,
++  commitButton = false,
+   onOpenChanges,
+   workspaceMutationId = null,
+ }: GitActionsControlProps) {
+@@ -1682,9 +1685,30 @@ function CheckoutGitActionsControl({
+   );
+ 
+   if (!gitCwd) return null;
++  const commitItem = gitActionMenuItems.find((item) => item.id === "commit");
+ 
+   return (
+     <>
++      {!commitButton ? null : gitActionProgress ? (
++        <Button size="xs" variant="outline" disabled>
++          <Spinner aria-hidden />
++          {gitActionProgress.status}
++        </Button>
++      ) : commitItem && gitStatusForActions?.hasWorkingTreeChanges ? (
++        <Button
++          size="xs"
++          variant="outline"
++          disabled={!canWriteSourceControl || commitItem.disabled}
++          onClick={() => openDialogForMenuItem(commitItem)}
++        >
++          <GitCommitIcon aria-hidden />
++          {commitItem.label}
++        </Button>
++      ) : visibleInlineSuccess ? (
++        <span role="status" className="text-xs text-muted-foreground">
++          {visibleInlineSuccess.title}
++        </span>
++      ) : null}
+       {!showActions ? null : !isRepo ? (
+         <ThreadDetailsControl
+           size="xs"
+diff --git a/apps/web/src/components/chat/AgentCrew.tsx b/apps/web/src/components/chat/AgentCrew.tsx
+new file mode 100644
+index 00000000..8561454c
+--- /dev/null
++++ b/apps/web/src/components/chat/AgentCrew.tsx
+@@ -0,0 +1,168 @@
++import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { msg, useGT, useMessages, type Msg } from "gt-react";
++
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
++import { selectAgentActivity, type AgentActivity } from "./agentActivity.logic";
++import { AgentShape } from "./AgentShape";
++import { selectNewestTurnWork } from "./finishedTurn.logic";
++import {
++  crewSlot,
++  isFreshlyFinished,
++  MAIN_CREW_ID,
++  type CrewMember,
++  type CrewMood,
++} from "./agentCrew.logic";
++
++const MAX_SHOWN = 6;
++
++const ACTIVITY_TEXT: Record<AgentActivity, string | Msg> = {
++  thinking: msg({ context: "status of a working agent" })`Thinking`,
++  writing: msg({ context: "status of a working agent" })`Writing`,
++  reading: msg({ context: "status of a working agent" })`Reading`,
++  searching: msg({ context: "status of a working agent" })`Searching`,
++  editing: msg({ context: "status of a working agent" })`Editing`,
++  running: msg({ context: "status of a working agent" })`Running a command`,
++  testing: msg({ context: "status of a working agent" })`Running tests`,
++  testsFailed: msg({ context: "status of a working agent" })`Tests failed`,
++};
++
++interface CrewTileProps {
++  member: CrewMember;
++  mood: CrewMood;
++  activity?: AgentActivity | null;
++  onOpen: (member: CrewMember) => void;
++}
++
++function CrewTile({ member, mood, activity = null, onOpen }: CrewTileProps) {
++  const gt = useGT();
++  const m = useMessages();
++  const status =
++    mood === "asleep"
++      ? null
++      : m(
++          mood === "needsUser"
++            ? THREAD_STATUS_TEXT.input
++            : mood === "happy"
++              ? THREAD_STATUS_TEXT.done
++              : activity !== null
++                ? ACTIVITY_TEXT[activity]
++                : mood === "worried"
++                  ? THREAD_STATUS_TEXT.failed
++                  : THREAD_STATUS_TEXT.working,
++        );
++  return (
++    <li className="w-24 min-w-0">
++      <button
++        type="button"
++        onClick={() => onOpen(member)}
++        className="flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl px-1 py-2 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]"
++      >
++        <AgentShape slot={member.slot} mood={mood} activity={activity} className="size-14" />
++        <span className="flex w-full flex-col items-center text-center text-xs">
++          <span
++            dir="auto"
++            className="line-clamp-2 max-w-full font-medium wrap-anywhere text-foreground/85"
++          >
++            {member.name ?? gt({ context: "an AI agent without a name" })`Agent`}
++          </span>
++          {status === null ? null : <span className="sr-only">{status}</span>}
++        </span>
++      </button>
++    </li>
++  );
++}
++
++function WorkingMainTile({
++  threadRef,
++  ...props
++}: Omit<CrewTileProps, "mood" | "activity"> & { threadRef: ScopedThreadRef }) {
++  const activity = useQuietThreadVisibleTurnItemsValue(threadRef, selectAgentActivity);
++  return (
++    <CrewTile
++      {...props}
++      mood={activity === "testsFailed" ? "worried" : "working"}
++      activity={activity}
++    />
++  );
++}
++
++function RestingMainTile({
++  threadRef,
++  ...props
++}: Omit<CrewTileProps, "mood" | "activity"> & { threadRef: ScopedThreadRef }) {
++  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
++  const work = useQuietThreadVisibleTurnItemsValue(threadRef, selectNewestTurnWork);
++  if (!isFreshlyFinished(props.member.finishedAt, nowMs))
++    return <CrewTile {...props} mood="asleep" />;
++  return work?.tests === "failed" ? (
++    <CrewTile {...props} mood="worried" activity="testsFailed" />
++  ) : (
++    <CrewTile {...props} mood="happy" />
++  );
++}
++
++/** The agent that will take a new thread, saying hello from the spot it will work in. */
++export function AgentGreeting({ threadId }: { threadId: string }) {
++  const gt = useGT();
++  const hour = new Date(`${useNowMinute()}:00.000Z`).getHours();
++  return (
++    <div
++      data-thread-agent-crew
++      className="flex flex-col items-center gap-2 border-t border-border/65 px-3 py-4.5 text-xs font-medium text-foreground/85"
++    >
++      <AgentShape slot={crewSlot(threadId)} mood="happy" className="size-14" />
++      {hour < 5
++        ? gt`Hello, night owl`
++        : hour < 12
++          ? gt`Good morning`
++          : hour < 18
++            ? gt`Good afternoon`
++            : gt`Good evening`}
++    </div>
++  );
++}
++
++/** The thread's agents as characters; each opens its own conversation. */
++export function AgentCrew({
++  crew,
++  threadRef,
++  onOpen,
++}: {
++  crew: ReadonlyArray<CrewMember>;
++  threadRef: ScopedThreadRef;
++  onOpen: (member: CrewMember) => void;
++}) {
++  const hidden = crew.length - MAX_SHOWN;
++  return (
++    <div data-thread-agent-crew className="border-t border-border/65 px-3 py-2.5">
++      <ul className="flex flex-wrap justify-center gap-1">
++        {crew
++          .slice(0, MAX_SHOWN)
++          .map((member) =>
++            member.id === MAIN_CREW_ID && member.mood === "working" ? (
++              <WorkingMainTile
++                key={member.id}
++                member={member}
++                threadRef={threadRef}
++                onOpen={onOpen}
++              />
++            ) : member.id === MAIN_CREW_ID && member.mood === "asleep" ? (
++              <RestingMainTile
++                key={member.id}
++                member={member}
++                threadRef={threadRef}
++                onOpen={onOpen}
++              />
++            ) : (
++              <CrewTile key={member.id} member={member} mood={member.mood} onOpen={onOpen} />
++            ),
++          )}
++      </ul>
++      {hidden > 0 ? (
++        <div className="mt-1 text-center text-xs text-muted-foreground tabular-nums">+{hidden}</div>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/chat/AgentShape.tsx b/apps/web/src/components/chat/AgentShape.tsx
+new file mode 100644
+index 00000000..0ed9e551
+--- /dev/null
++++ b/apps/web/src/components/chat/AgentShape.tsx
+@@ -0,0 +1,275 @@
++import type { CSSProperties, ReactNode } from "react";
++
++import { cn } from "../../lib/utils";
++import type { AgentActivity } from "./agentActivity.logic";
++import type { CrewMood } from "./agentCrew.logic";
++
++const PETALS = [0, 60, 120, 180, 240, 300];
++const LOBES = [45, 135, 225, 315];
++
++interface CrewShape {
++  readonly body: ReactNode;
++  readonly color: string;
++  readonly motion: string;
++  /** Seats the eyes where the body is wide enough for them to look around. */
++  readonly eyes?: string;
++  /** Makes room for the eyes above a prop, on a body with a narrow top. */
++  readonly withProp?: { readonly eyes: string; readonly prop: string };
++}
++
++const SHAPES: ReadonlyArray<CrewShape> = [
++  {
++    body: <circle cx="32" cy="32" r="26" />,
++    color: "fill-crew-teal",
++    motion: "motion-safe:animate-crew-squash",
++  },
++  {
++    body: <rect x="9" y="9" width="46" height="46" rx="8" transform="rotate(-14 32 32)" />,
++    color: "fill-crew-violet",
++    motion: "motion-safe:animate-crew-rock",
++  },
++  {
++    body: (
++      <>
++        <circle cx="32" cy="32" r="19" />
++        {PETALS.map((angle) => (
++          <circle key={angle} cx="32" cy="14.5" r="10.5" transform={`rotate(${angle} 32 32)`} />
++        ))}
++      </>
++    ),
++    color: "fill-crew-pink",
++    motion: "motion-safe:animate-crew-turn",
++  },
++  {
++    body: (
++      <path
++        d="M32 13L53 50H11Z"
++        className="stroke-crew-yellow"
++        strokeWidth="13"
++        strokeLinejoin="round"
++      />
++    ),
++    color: "fill-crew-yellow",
++    eyes: "translate(-3 12)",
++    withProp: { eyes: "translate(-1 5)", prop: "translate(0 5)" },
++    motion: "motion-safe:animate-crew-rock",
++  },
++  {
++    body: (
++      <>
++        <rect x="18" y="18" width="28" height="28" />
++        {LOBES.map((angle) => (
++          <circle key={angle} cx="32" cy="16" r="14" transform={`rotate(${angle} 32 32)`} />
++        ))}
++      </>
++    ),
++    color: "fill-crew-blue",
++    motion: "motion-safe:animate-crew-squash",
++  },
++  {
++    body: (
++      <path
++        d="M32 11L50 21.5V42.5L32 53L14 42.5V21.5Z"
++        className="stroke-crew-orange"
++        strokeWidth="9"
++        strokeLinejoin="round"
++      />
++    ),
++    color: "fill-crew-orange",
++    motion: "motion-safe:animate-crew-turn",
++  },
++];
++
++function Eyes({ mood, activity }: { mood: CrewMood; activity: AgentActivity | null }) {
++  if (mood === "asleep") {
++    return (
++      <g transform="rotate(-12 34 32)" className="fill-crew-ink">
++        <rect x="23.5" y="33" width="9" height="3" rx="1.5" />
++        <rect x="36.5" y="33" width="9" height="3" rx="1.5" />
++      </g>
++    );
++  }
++  if (mood === "happy") {
++    return (
++      <path
++        d="M22.5 31q4-6.5 8 0M35.5 31q4-6.5 8 0M28.5 37q4.5 4.5 9 0"
++        fill="none"
++        className="stroke-crew-ink"
++        strokeWidth="3"
++        strokeLinecap="round"
++      />
++    );
++  }
++  if (mood === "worried") {
++    return (
++      <g className="fill-crew-ink stroke-crew-ink" strokeWidth="2.6" strokeLinecap="round">
++        <path d="M23 25.500l7-3.500M43 25.500l-7-3.500M29.5 42q3.5-3 7 0" fill="none" />
++        <circle cx="27.5" cy="32.5" r="2.2" />
++        <circle cx="38.5" cy="32.5" r="2.2" />
++      </g>
++    );
++  }
++  const height = mood === "needsUser" ? 16 : 13;
++  const looksDown = mood === "working" && activity !== null && DESK_ACTIVITIES.has(activity);
++  return (
++    <g
++      className={cn(
++        mood === "working" &&
++          (looksDown ? "motion-safe:animate-crew-scan" : "motion-safe:animate-crew-glance"),
++      )}
++    >
++      <g transform={looksDown ? "translate(-1.5 -4)" : "rotate(-18 34 30)"}>
++        <g className="origin-center fill-crew-ink [transform-box:fill-box] motion-safe:animate-crew-blink">
++          <rect x="25.5" y={30 - height / 2} width="6" height={height} rx="3" />
++          <rect x="37" y={30 - height / 2} width="6" height={height} rx="3" />
++        </g>
++      </g>
++    </g>
++  );
++}
++
++const DESK_ACTIVITIES: ReadonlySet<AgentActivity> = new Set(["reading", "editing", "writing"]);
++
++/** What the character holds or does while it works. Paws take the body's colour. */
++function Prop({ activity, color }: { activity: AgentActivity; color: string }) {
++  switch (activity) {
++    case "reading":
++      return (
++        <g strokeLinejoin="round" strokeLinecap="round" className="stroke-crew-ink">
++          <path
++            d="M32 46q-8-5-19-3v15q11-2 19 3q8-5 19-3V43q-11-2-19 3Z"
++            className="fill-crew-paper"
++            strokeWidth="2.2"
++          />
++          <path
++            d="M32 46v15M18 48.500q5-.6 9 1M18 53q5-.6 9 1M46 48.500q-5-.6-9 1M46 53q-5-.6-9 1"
++            fill="none"
++            strokeWidth="1.6"
++          />
++        </g>
++      );
++    case "editing":
++    case "writing":
++      return (
++        <g className="stroke-crew-ink" strokeWidth="2">
++          <rect x="11" y="51" width="42" height="10" rx="3" className="fill-crew-paper" />
++          <path d="M17 56h30" strokeWidth="2.6" strokeDasharray="2.6 3.2" />
++          <g className={color}>
++            <circle cx="22" cy="49" r="5" className="motion-safe:animate-crew-tap" />
++            <circle cx="42" cy="49" r="5" className="motion-safe:animate-crew-tap-late" />
++          </g>
++        </g>
++      );
++    case "running":
++    case "testing":
++      return (
++        <g className={cn(color, "stroke-crew-ink")} strokeWidth="2">
++          <rect x="15" y="57" width="15" height="7" rx="3.5" />
++          <rect
++            x="34"
++            y="57"
++            width="15"
++            height="7"
++            rx="3.5"
++            className="origin-left [transform-box:fill-box] motion-safe:animate-crew-foot"
++          />
++        </g>
++      );
++    case "searching":
++      return (
++        <g className="motion-safe:animate-crew-glance">
++          <path
++            d="M50 54l7 7"
++            className="stroke-crew-ink"
++            strokeWidth="4.5"
++            strokeLinecap="round"
++          />
++          <circle
++            cx="44"
++            cy="48"
++            r="8"
++            className="fill-crew-paper/80 stroke-crew-ink"
++            strokeWidth="3"
++          />
++        </g>
++      );
++    case "thinking":
++      return (
++        <g className="fill-muted-foreground motion-safe:animate-crew-think">
++          <circle cx="50" cy="11" r="2" />
++          <circle cx="55" cy="6" r="2.8" />
++          <circle cx="62" cy="0" r="3.8" />
++        </g>
++      );
++    case "testsFailed":
++      return null;
++  }
++}
++
++/** One agent as a character. Decorative: whatever shows it also says the status in words. */
++export function AgentShape({
++  slot,
++  mood,
++  activity = null,
++  className,
++}: {
++  slot: number;
++  mood: CrewMood;
++  /** Shown only while working; too fine to read below about 40px. */
++  activity?: AgentActivity | null;
++  className?: string;
++}) {
++  const shape = SHAPES[slot % SHAPES.length]!;
++  const doing = mood === "working" ? activity : null;
++  const holds = doing !== null && DESK_ACTIVITIES.has(doing);
++  return (
++    <svg
++      aria-hidden
++      viewBox="0 0 64 64"
++      className={cn("shrink-0 overflow-visible", mood === "asleep" && "opacity-70", className)}
++      // A negative delay starts each agent partway into the loop, so they don't move in step.
++      style={{ "--crew-delay": `${slot * -0.7}s` } as CSSProperties}
++      data-crew-mood={mood}
++      data-crew-activity={doing ?? undefined}
++    >
++      <g
++        className={cn(
++          mood === "needsUser" && "motion-safe:animate-crew-hop",
++          mood === "happy" && "motion-safe:animate-crew-cheer",
++        )}
++      >
++        <g
++          className={cn(
++            "origin-center [transform-box:view-box]",
++            shape.color,
++            mood === "working" && (doing === null || doing === "thinking") && shape.motion,
++          )}
++        >
++          {shape.body}
++        </g>
++        <g transform={(holds && shape.withProp?.eyes) || shape.eyes}>
++          <Eyes mood={mood} activity={doing} />
++        </g>
++        {doing === null ? null : (
++          <g transform={holds ? shape.withProp?.prop : undefined}>
++            <Prop activity={doing} color={shape.color} />
++          </g>
++        )}
++      </g>
++      {mood === "worried" ? (
++        <path d="M52 8q-6 8.5 0 11q6-2.5 0-11Z" className="fill-crew-blue stroke-crew-ink" />
++      ) : null}
++      {mood === "needsUser" ? (
++        <g>
++          <circle cx="56" cy="8" r="8" className="fill-warning" />
++          <path
++            d="M56 4v4.5M56 11.8v.1"
++            className="stroke-crew-ink"
++            strokeWidth="2.4"
++            strokeLinecap="round"
++          />
++        </g>
++      ) : null}
++    </svg>
++  );
++}
+diff --git a/apps/web/src/components/chat/DraftHeroPickUps.tsx b/apps/web/src/components/chat/DraftHeroPickUps.tsx
+new file mode 100644
+index 00000000..0784efe9
+--- /dev/null
++++ b/apps/web/src/components/chat/DraftHeroPickUps.tsx
+@@ -0,0 +1,80 @@
++import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
++import { Link } from "@tanstack/react-router";
++import { T, useGT, useMessages } from "gt-react";
++
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { useDelegatedUnderParent, useQuietThreadShells } from "../../state/entities";
++import { textDirection } from "../../textDirection";
++import { buildThreadRouteParams } from "../../threadRoutes";
++import { useUiStateStore } from "../../uiStateStore";
++import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
++import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
++import { AgentShape } from "./AgentShape";
++import { crewSlot } from "./agentCrew.logic";
++import { pickUpThreads, type PickUpThread } from "./pickUpThreads.logic";
++
++function PickUpRow({ pick }: { pick: PickUpThread }) {
++  const gt = useGT();
++  const m = useMessages();
++  const { thread, mood } = pick;
++  return (
++    <li>
++      <Link
++        to="/$environmentId/$threadId"
++        params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
++        className="flex items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++      >
++        <AgentShape slot={crewSlot(thread.id)} mood={mood} className="size-6" />
++        <span dir={textDirection(thread.title)} className="min-w-0 flex-1 truncate text-foreground">
++          {thread.title}
++        </span>
++        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
++          {mood === "needsUser" ? (
++            thread.hasPendingApprovals ? (
++              gt`Waiting for your approval`
++            ) : (
++              gt`Waiting for your answer`
++            )
++          ) : mood === "worried" ? (
++            m(THREAD_STATUS_TEXT.failed)
++          ) : mood === "happy" ? (
++            gt`Finished, not read yet`
++          ) : (
++            <RelativeTimeLabel timestamp={pick.at} />
++          )}
++        </span>
++      </Link>
++    </li>
++  );
++}
++
++export function DraftHeroPickUps() {
++  const threads = useQuietThreadShells();
++  const delegatedUnderParent = useDelegatedUnderParent();
++  const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
++  const now = `${useNowMinute()}:00.000Z`;
++  const lastVisitedAt = (thread: EnvironmentThreadShell) =>
++    resolveThreadLastVisitedAt(
++      thread.lastVisitedAt,
++      visits[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
++    );
++  const picks = pickUpThreads({ threads, delegatedUnderParent, lastVisitedAt, now });
++  if (picks.length === 0) return null;
++  return (
++    <nav
++      aria-labelledby="draft-pick-ups"
++      className="flex flex-col gap-1 pt-2 [@media(max-height:46rem)]:hidden"
++    >
++      <h2 id="draft-pick-ups" className="px-2.5 text-xs text-muted-foreground">
++        <T>Pick up where you left off</T>
++      </h2>
++      <ul>
++        {picks.map((pick) => (
++          <PickUpRow key={`${pick.thread.environmentId}:${pick.thread.id}`} pick={pick} />
++        ))}
++      </ul>
++    </nav>
++  );
++}
+diff --git a/apps/web/src/components/chat/FinishedTurnCard.tsx b/apps/web/src/components/chat/FinishedTurnCard.tsx
+new file mode 100644
+index 00000000..a9618812
+--- /dev/null
++++ b/apps/web/src/components/chat/FinishedTurnCard.tsx
+@@ -0,0 +1,126 @@
++import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
++import type { RunId } from "@t3tools/contracts/baseSchemas";
++import type { ScopedThreadRef } from "@t3tools/contracts/environment";
++import { part, plural, T, useGT } from "gt-react";
++import {
++  CheckCircle2Icon,
++  CircleDashedIcon,
++  CircleXIcon,
++  FileDiffIcon,
++  WrenchIcon,
++} from "lucide-react";
++
++import { cn } from "../../lib/utils";
++import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
++import GitActionsControl from "../GitActionsControl";
++import { Button } from "../ui/button";
++import { DiffStatLabel } from "./DiffStatLabel";
++import { selectNewestTurnWork, summarizeFinishedTurn } from "./finishedTurn.logic";
++import type { TestOutcome } from "./testRuns.logic";
++
++function TestsResult({ outcome }: { outcome: TestOutcome }) {
++  return (
++    <span className="inline-flex items-center gap-1.5">
++      {outcome === "passed" ? (
++        <CheckCircle2Icon aria-hidden className="size-3.5 text-success-foreground" />
++      ) : outcome === "failed" ? (
++        <CircleXIcon aria-hidden className="size-3.5 text-destructive" />
++      ) : (
++        <CircleDashedIcon aria-hidden className="size-3.5" />
++      )}
++      {outcome === "passed" ? (
++        <T>Tests passed</T>
++      ) : outcome === "failed" ? (
++        <T>Tests failed</T>
++      ) : (
++        <T>Tests ran</T>
++      )}
++    </span>
++  );
++}
++
++/**
++ * Sums up the turn that just ended, under its answer, with the likely next steps. How long it took
++ * already heads the turn ("Worked for 3m").
++ */
++export function FinishedTurnCard({
++  threadRef,
++  runId,
++  checkpoint,
++  gitCwd,
++  projectName,
++  justFinished,
++  onReview,
++  onFixTests,
++}: {
++  threadRef: ScopedThreadRef;
++  runId: RunId;
++  checkpoint: ThreadCheckpointSummary | undefined;
++  /** Null outside a Git repository, where there is nothing to commit to. */
++  gitCwd: string | null;
++  projectName: string;
++  /** Eases the card in; one a thread switch brings back is simply there. */
++  justFinished: boolean;
++  onReview: ((runId: RunId) => void) | null;
++  onFixTests: (() => void) | null;
++}) {
++  const gt = useGT();
++  const work = useQuietThreadVisibleTurnItemsValue(threadRef, selectNewestTurnWork);
++  const summary = summarizeFinishedTurn({ runId, work, checkpoint });
++  if (summary === null) return null;
++
++  return (
++    <div className="chat-content-lane pb-3">
++      <section
++        aria-label={gt`Finished turn`}
++        data-finished-turn-card
++        className={cn(
++          "mx-auto flex w-full max-w-(--chat-content-max-width) flex-wrap items-center gap-x-4 gap-y-2.5 rounded-xl border border-border/60 bg-card px-3.5 py-2.5 text-sm",
++          justFinished && "motion-safe:animate-settle-in [--settle-distance:8px]",
++        )}
++      >
++        <span className="flex grow flex-wrap items-center gap-x-4 gap-y-1 text-foreground/85">
++          {summary.files > 0 ? (
++            <span className="inline-flex items-center gap-2 whitespace-nowrap">
++              {gt`${plural(
++                { count: summary.files },
++                {
++                  one: part`${{ count: summary.files }} file changed`,
++                  other: part`${{ count: summary.files }} files changed`,
++                },
++              )}`}
++              {summary.lines ? (
++                <DiffStatLabel {...summary.lines} layout="inline" className="text-xs" />
++              ) : null}
++            </span>
++          ) : null}
++          {summary.tests ? <TestsResult outcome={summary.tests} /> : null}
++        </span>
++        <span className="flex flex-wrap items-center gap-1.5">
++          {summary.tests === "failed" && onFixTests ? (
++            <Button size="xs" variant="outline" onClick={onFixTests}>
++              <WrenchIcon aria-hidden />
++              <T>Fix the tests</T>
++            </Button>
++          ) : null}
++          {summary.lines && onReview ? (
++            <Button size="xs" variant="outline" onClick={() => onReview(runId)}>
++              <FileDiffIcon aria-hidden />
++              <T>Review changes</T>
++            </Button>
++          ) : null}
++          {summary.files > 0 && gitCwd !== null ? (
++            <GitActionsControl
++              commitButton
++              showActions={false}
++              showChanges={false}
++              gitCwd={gitCwd}
++              name={projectName}
++              activeThreadRef={threadRef}
++            />
++          ) : null}
++        </span>
++      </section>
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.test.ts b/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
+index 6e660623..4b5f7b35 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.test.ts
+@@ -582,6 +582,92 @@ describe("deriveMessagesTimelineRows", () => {
+     }
+   });
+ 
++  it("gathers a running turn's finished tools into one line per steer", () => {
++    const runId = RunId.make("live");
++    const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
++    const message = (
++      id: string,
++      second: number,
++      role: "user" | "assistant",
++      inputIntent: "turn_start" | "steer" = "turn_start",
++    ): TimelineEntry => ({
++      kind: "message",
++      id,
++      createdAt: time(second),
++      message: {
++        id: MessageId.make(id),
++        role,
++        text: id,
++        ...(role === "user" ? { inputIntent } : {}),
++        runId,
++        createdAt: time(second),
++        updatedAt: time(second),
++        streaming: false,
++      },
++    });
++    const work = (
++      id: string,
++      second: number,
++      toolLifecycleStatus: "completed" | "inProgress" = "completed",
++    ): TimelineEntry => ({
++      kind: "work",
++      id,
++      createdAt: time(second),
++      entry: {
++        id,
++        createdAt: time(second),
++        runId,
++        label: "Ran command",
++        tone: "tool",
++        itemType: "command_execution",
++        toolLifecycleStatus,
++      },
++    });
++    const input = {
++      timelineEntries: [
++        message("ask", 0, "user"),
++        work("a", 1),
++        message("first", 2, "assistant"),
++        work("b", 3),
++        work("c", 4),
++        message("second", 5, "assistant"),
++        work("d", 6, "inProgress"),
++      ],
++      latestRun: { runId, status: "running" as const, startedAt: time(0), completedAt: null },
++      isWorking: true,
++      activeTurnStartedAt: time(0),
++      turnDiffSummaries: [],
++      supportsConversationRollback: false,
++      mergeActiveTools: true,
++    };
++    const outline = (rows: ReturnType<typeof deriveMessagesTimelineRows>) =>
++      rows.map((row) => (row.kind === "work-toggle" ? `tools:${row.hiddenCount}` : row.kind));
++    expect(outline(deriveMessagesTimelineRows(input))).toEqual([
++      "message",
++      "working",
++      "tools:3",
++      "message",
++      "message",
++      "work-live",
++    ]);
++
++    const steered = deriveMessagesTimelineRows({
++      ...input,
++      timelineEntries: [
++        ...input.timelineEntries.slice(0, 5),
++        message("steer", 5, "user", "steer"),
++        work("e", 6),
++        message("third", 7, "assistant"),
++        work("f", 8),
++        message("fourth", 9, "assistant"),
++      ],
++    });
++    const steerIndex = steered.findIndex((row) => row.kind === "message" && row.id === "steer");
++    expect(outline(steered.slice(steerIndex)).filter((row) => row.startsWith("tools"))).toEqual([
++      "tools:2",
++    ]);
++  });
++
+   it("splits a settled turn's work at each steer and keeps the total time on top", () => {
+     const runId = RunId.make("steered-run");
+     const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.ts b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+index 78c17ed7..e4df6081 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+@@ -1981,6 +1981,8 @@ export function deriveMessagesTimelineRows(
+     availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
+     worktreeSetup?: WorktreeSetupSnapshot | null;
+     toolCallVisibility?: ToolCallVisibility;
++    /** Gathers the running turn's finished tool calls in one line, above what the agent wrote. */
++    mergeActiveTools?: boolean;
+     revealedMessageId?: MessageId | null;
+   },
+   resolve: MessageResolver = mSource,
+@@ -2412,6 +2414,51 @@ export function deriveMessagesTimelineRows(
+     );
+   };
+ 
++  // Keyed by the first call it gathers, which places the line; the rest only name that call.
++  const mergedWorkByEntryId = new Map<string, WorkLogEntry[] | null>();
++  if (input.mergeActiveTools && input.isWorking) {
++    let merged: WorkLogEntry[] | null = null;
++    let mergedAttemptId: string | undefined;
++    for (let index = activeTurnHeaderIndex; index < timelineEntries.length; index += 1) {
++      const entry = timelineEntries[index]!;
++      if (entry.kind === "message" && entry.message.role === "user") merged = null;
++      if (
++        entry.kind !== "work" ||
++        !runIdIsActiveResponse(entry.entry.runId) ||
++        !workLogEntryIsToolLike(entry.entry) ||
++        entry.entry.toolLifecycleStatus === "inProgress" ||
++        entry.entry.tone === "error" ||
++        entry.entry.itemType === "error" ||
++        entry.entry.itemType === "system_notice" ||
++        entry.entry.itemType === "notification" ||
++        entry.entry.itemType === "todo_list" ||
++        entry.entry.sourceActivityKind === "context-compaction" ||
++        entry.entry.sourceActivityKind === "runtime.error" ||
++        entry.entry.questionAnswer !== undefined ||
++        isPendingApproval(entry.entry) ||
++        isHiddenDeferredTurnAnchor(entry.entry) ||
++        standaloneTrailingWorkEntryIds.has(entry.id) ||
++        activeWorkEntryIds.has(entry.id) ||
++        collapsedEntryIds.has(entry.id) ||
++        collapsedSupersededEntryIds.has(entry.id) ||
++        foldsByAnchorEntryId.has(entry.id) ||
++        supersededFoldsByAnchorEntryId.has(entry.id) ||
++        // An image the agent looked at stays where it was opened.
++        workEntriesViewedImages([entry.entry]).length > 0
++      ) {
++        continue;
++      }
++      if (merged === null || mergedAttemptId !== entry.attempt?.id) {
++        merged = [];
++        mergedAttemptId = entry.attempt?.id;
++        mergedWorkByEntryId.set(entry.id, merged);
++      } else {
++        mergedWorkByEntryId.set(entry.id, null);
++      }
++      merged.push(entry.entry);
++    }
++  }
++
+   for (let index = 0; index < timelineEntries.length; index += 1) {
+     const timelineEntry = timelineEntries[index];
+     if (!timelineEntry) {
+@@ -2588,15 +2635,18 @@ export function deriveMessagesTimelineRows(
+         });
+         continue;
+       }
+-      const groupedEntries = [timelineEntry.entry];
++      const mergedWork = mergedWorkByEntryId.get(timelineEntry.id);
++      if (mergedWork === null) continue;
++      const groupedEntries = mergedWork ?? [timelineEntry.entry];
+       let cursor = index + 1;
+-      if (!standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
++      if (mergedWork === undefined && !standaloneTrailingWorkEntryIds.has(timelineEntry.id)) {
+         while (cursor < timelineEntries.length && cursor !== activeTurnHeaderIndex) {
+           const nextEntry = timelineEntries[cursor];
+           if (
+             !nextEntry ||
+             nextEntry.kind !== "work" ||
+             standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
++            mergedWorkByEntryId.has(nextEntry.id) ||
+             isHiddenDeferredTurnAnchor(nextEntry.entry) ||
+             nextEntry.entry.sourceActivityKind === "context-compaction" ||
+             (nextEntry.entry.itemType === "error" &&
+@@ -2708,7 +2758,12 @@ export function deriveMessagesTimelineRows(
+             summary:
+               singleEntry !== null && !workLogEntryIsToolLike(singleEntry)
+                 ? singleEntry.label
+-                : summarizeToolGroup(visibleGroupedEntries, resolve, input.locale).summary,
++                : summarizeToolGroup(
++                    visibleGroupedEntries,
++                    resolve,
++                    input.locale,
++                    mergedWork ? 3 : undefined,
++                  ).summary,
+             summaryKind,
+             ...(groupToolSurface ? { toolSurface: groupToolSurface } : {}),
+             ...(groupToolIcon ? { toolIcon: groupToolIcon } : {}),
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 1bb08471..435415af 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -321,6 +321,7 @@ interface MessagesTimelineProps {
+   detailBehindShell?: boolean;
+   runningRunId?: RunId | null;
+   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
++  mergeActiveTools?: boolean;
+   routeThreadKey: string;
+   displayThreadKey?: string;
+   /** Off where another region already speaks the thread's status, like a subagent's bar. */
+@@ -466,6 +467,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   detailBehindShell = false,
+   runningRunId = null,
+   turnDiffSummaries,
++  mergeActiveTools = false,
+   routeThreadKey,
+   displayThreadKey,
+   announceTurnStatus = true,
+@@ -793,6 +795,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+     availableRevertTurnCounts,
+     worktreeSetup,
+     toolCallVisibility,
++    mergeActiveTools,
+     revealedMessageId,
+   });
+   const rows = useStableRows(rawRows, listIdentityKey);
+diff --git a/apps/web/src/components/chat/ThreadDetailsCard.tsx b/apps/web/src/components/chat/ThreadDetailsCard.tsx
+index bfe69fd0..2a17a162 100644
+--- a/apps/web/src/components/chat/ThreadDetailsCard.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsCard.tsx
+@@ -19,6 +19,7 @@ import {
+ } from "./threadDetailsCardLayout";
+ import { observeResize } from "../../lib/observeResize";
+ import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
++import { useSeenInThread } from "../../hooks/useSeenInThread";
+ import { useOwnerWindow } from "../../lib/ownerWindow";
+ 
+ // Environment and workspace stay visible at compact density so they remain reachable by scrolling
+@@ -79,6 +80,8 @@ export function ThreadDetailsCard({
+   const popoverOpen = useRightPanelStore((state) =>
+     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+   );
++  const openedHere =
++    useSeenInThread(`${threadRef.environmentId}:${threadRef.threadId}`, !inlineOpen) && inlineOpen;
+   const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
+   const [measurements, setMeasurements] = useState({
+     key: measurementKey,
+@@ -113,10 +116,10 @@ export function ThreadDetailsCard({
+     const measure = () => {
+       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
+       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+-      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
++      // PR and issue lists, servers, repositories, tasks, lineage, side chats, automations and the agent crew scroll as they grow.
+       // Counting them toward density would hide the section and workspace controls when the user asks to see more.
+       const lists = element.querySelectorAll<HTMLElement>(
+-        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
++        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list], [data-thread-agent-crew]",
+       );
+       const fittingHeight = Math.max(
+         0,
+@@ -155,6 +158,8 @@ export function ThreadDetailsCard({
+     <div
+       className={cn(
+         "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
++        // On the glass itself: an ancestor's opacity would switch the backdrop blur off.
++        mode === "inline" && openedHere && "motion-safe:animate-settle-in [--settle-distance:-6px]",
+         mode === "popover" &&
+           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
+       )}
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+index 9905562a..fe8ae52e 100644
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+@@ -14,6 +14,8 @@ import GitActionsControl from "../GitActionsControl";
+ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
+ import { T } from "gt-react";
+ import { useState, type ComponentProps, type ReactNode } from "react";
++import { AgentCrew, AgentGreeting } from "./AgentCrew";
++import type { CrewMember } from "./agentCrew.logic";
+ import { ThreadDetailsCard } from "./ThreadDetailsCard";
+ import { OpenInPicker } from "./OpenInPicker";
+ import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+@@ -100,6 +102,9 @@ interface ThreadDetailsPanelProps extends Pick<
+   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
+   usage: ThreadDetailsUsageInput;
+   taskList: TaskListPlan | null;
++  /** Absent for a draft, which has no agent yet. */
++  crew?: ReadonlyArray<CrewMember> | null;
++  onOpenCrewMember?: (member: CrewMember) => void;
+ }
+ 
+ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+@@ -383,6 +388,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+                 </ThreadDetailsControl>
+               </div>
+             </div>
++            {props.crew && props.onOpenCrewMember ? (
++              <AgentCrew
++                crew={props.crew}
++                threadRef={activeThreadRef}
++                onOpen={props.onOpenCrewMember}
++              />
++            ) : props.draftId ? (
++              <AgentGreeting threadId={props.threadId} />
++            ) : null}
+ 
+             <Menu
+               open={menuPosition !== null}
+diff --git a/apps/web/src/components/chat/agentActivity.logic.ts b/apps/web/src/components/chat/agentActivity.logic.ts
+new file mode 100644
+index 00000000..252d6aa1
+--- /dev/null
++++ b/apps/web/src/components/chat/agentActivity.logic.ts
+@@ -0,0 +1,69 @@
++import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
++import { classifyToolActivity } from "@t3tools/shared/toolActivity";
++
++import { isTestCommand, testOutcome } from "./testRuns.logic";
++
++export type AgentActivity =
++  | "thinking"
++  | "writing"
++  | "reading"
++  | "searching"
++  | "editing"
++  | "running"
++  | "testing"
++  | "testsFailed";
++
++function toolActivity(item: ThreadStructureVisibleTurnItem["item"]): AgentActivity | null {
++  switch (item.type) {
++    case "command_execution":
++      return isTestCommand(item.input) ? "testing" : "running";
++    case "file_change":
++      return "editing";
++    case "file_search":
++    case "web_search":
++      return "searching";
++    case "dynamic_tool":
++      switch (
++        classifyToolActivity({
++          itemType: "dynamic_tool_call",
++          data: { toolName: item.toolName },
++        })
++      ) {
++        case "read":
++          return "reading";
++        case "search":
++          return "searching";
++        case "command":
++          return "running";
++        case "file_change":
++          return "editing";
++        default:
++          return item.viewedImagePath === undefined ? null : "reading";
++      }
++    default:
++      return null;
++  }
++}
++
++/**
++ * What the thread's agent is doing: its newest running tool, else its newest row, so the gap
++ * between two reads still counts as reading. Null when the row has no activity of its own.
++ */
++export function selectAgentActivity(
++  rows: ReadonlyArray<ThreadStructureVisibleTurnItem>,
++): AgentActivity | null {
++  const last = rows.at(-1)?.item;
++  if (last === undefined) return null;
++  // A tool still running behind a newer message was left in the background.
++  if (last.type === "assistant_message") return "writing";
++  if (last.type === "reasoning" || last.type === "user_message") return "thinking";
++  for (let index = rows.length - 1; index >= 0; index -= 1) {
++    const item = rows[index]!.item;
++    if (item.runId !== last.runId) break;
++    if (item.status !== "running") continue;
++    const activity = toolActivity(item);
++    if (activity !== null) return activity;
++  }
++  if (last.type === "command_execution" && testOutcome(last) === "failed") return "testsFailed";
++  return toolActivity(last);
++}
+diff --git a/apps/web/src/components/chat/agentCrew.logic.ts b/apps/web/src/components/chat/agentCrew.logic.ts
+new file mode 100644
+index 00000000..c772a159
+--- /dev/null
++++ b/apps/web/src/components/chat/agentCrew.logic.ts
+@@ -0,0 +1,138 @@
++import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
++import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
++import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
++import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
++import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import {
++  isOrchestrationV2WorkActive,
++  type OrchestrationV2Subagent,
++  type OrchestrationV2ThreadShell,
++} from "@t3tools/contracts/orchestrationV2";
++
++export type CrewMood = "working" | "needsUser" | "worried" | "happy" | "asleep";
++
++export interface CrewMember {
++  readonly id: string;
++  readonly name: string | null;
++  readonly mood: CrewMood;
++  readonly slot: number;
++  /** When its last turn ended well, for the few minutes it stays pleased about it. */
++  readonly finishedAt?: string | null;
++  /** A subagent's own thread; some providers run subagents without one. */
++  readonly thread: {
++    readonly threadId: ThreadId;
++    readonly environmentId?: EnvironmentId | undefined;
++  } | null;
++}
++
++export const MAIN_CREW_ID = "main";
++
++/** Picks a thread's character from its id, so it looks the same everywhere it appears. */
++export function crewSlot(threadId: string): number {
++  let hash = 0;
++  for (const char of threadId) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
++  return hash % 6;
++}
++
++/** The thread's own agent, then each subagent that is running now. */
++export function deriveAgentCrew(input: {
++  readonly threadId: ThreadId;
++  readonly name: string | null;
++  readonly isWorking: boolean;
++  readonly awaitingUser: boolean;
++  readonly lastRun: Pick<ThreadRunSummary, "status" | "completedAt"> | null;
++  readonly subagents: ReadonlyArray<
++    Pick<OrchestrationV2Subagent, "id" | "childThreadId" | "remoteChild" | "status" | "title">
++  >;
++  readonly childShells: ReadonlyArray<
++    Pick<OrchestrationV2ThreadShell, "id" | "activityRunStatus" | "status" | "title">
++  >;
++  readonly requests: ReadonlyMap<ThreadId, unknown> | undefined;
++}): ReadonlyArray<CrewMember> {
++  const helpers = new Map<
++    string,
++    { name: string | null; active: boolean; thread: CrewMember["thread"] }
++  >();
++  const add = (id: string, title: string | null, active: boolean, thread: CrewMember["thread"]) => {
++    const known = helpers.get(id);
++    helpers.set(id, {
++      name: known?.name ?? (title ? formatSubagentDisplayTitle(title) : null),
++      active: active || known?.active === true,
++      thread: known?.thread ?? thread,
++    });
++  };
++  for (const agent of input.subagents) {
++    const thread =
++      agent.childThreadId !== null
++        ? { threadId: agent.childThreadId }
++        : (agent.remoteChild ?? null);
++    add(
++      thread?.threadId ?? agent.id,
++      agent.title,
++      isOrchestrationV2WorkActive(agent.status),
++      thread,
++    );
++  }
++  for (const shell of input.childShells) {
++    add(shell.id, shell.title, isSubagentShellActive(shell), { threadId: shell.id });
++  }
++  const requestIds = new Set<string>(input.requests?.keys());
++  const base = crewSlot(input.threadId);
++  return [
++    {
++      id: MAIN_CREW_ID,
++      name: input.name,
++      mood: input.awaitingUser
++        ? "needsUser"
++        : input.isWorking
++          ? "working"
++          : input.lastRun?.status === "failed"
++            ? "worried"
++            : "asleep",
++      slot: base,
++      finishedAt: input.lastRun?.status === "completed" ? input.lastRun.completedAt : null,
++      thread: null,
++    },
++    // Slots count finished subagents too, so nobody changes shape when another one ends.
++    ...[...helpers].flatMap(([id, helper], index): CrewMember[] => {
++      const needsUser = requestIds.has(id);
++      if (!helper.active && !needsUser) return [];
++      return [
++        {
++          id,
++          name: helper.name,
++          mood: needsUser ? "needsUser" : "working",
++          slot: base + index + 1,
++          thread: helper.thread,
++        },
++      ];
++    }),
++  ];
++}
++
++const CHEER_MS = 5 * 60_000;
++
++export function isFreshlyFinished(finishedAt: string | null | undefined, nowMs: number): boolean {
++  return finishedAt != null && nowMs - Date.parse(finishedAt) < CHEER_MS;
++}
++
++/** The character a thread row shows; null when nobody is at work on it and nothing is new. */
++export function crewMood(status: ThreadListStatus, isUnread: boolean): CrewMood | null {
++  switch (status) {
++    case "approval":
++    case "input":
++    case "action":
++    case "request":
++      return "needsUser";
++    case "preparing":
++    case "working":
++    case "waiting":
++      return "working";
++    case "failed":
++      return "worried";
++    case "ready":
++      return isUnread ? "happy" : null;
++    default:
++      return null;
++  }
++}
+diff --git a/apps/web/src/components/chat/finishedTurn.logic.ts b/apps/web/src/components/chat/finishedTurn.logic.ts
+new file mode 100644
+index 00000000..7855262d
+--- /dev/null
++++ b/apps/web/src/components/chat/finishedTurn.logic.ts
+@@ -0,0 +1,59 @@
++import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
++import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
++import { turnChanges, turnHasChanges } from "@t3tools/client-runtime/state/thread-repositories";
++import type { RunId } from "@t3tools/contracts/baseSchemas";
++
++import { testOutcome, type TestOutcome } from "./testRuns.logic";
++
++interface FinishedTurnWork {
++  readonly runId: RunId;
++  /** The last test run decides: an earlier failure was fixed or is failing still. */
++  readonly tests: TestOutcome | null;
++  readonly editedFiles: number;
++}
++
++/** What the thread's newest turn did, read from its tool calls. */
++export function selectNewestTurnWork(
++  rows: ReadonlyArray<ThreadStructureVisibleTurnItem>,
++): FinishedTurnWork | null {
++  let runId: RunId | null = null;
++  let tests: TestOutcome | null = null;
++  const files = new Set<string>();
++  for (let index = rows.length - 1; index >= 0; index -= 1) {
++    const { item } = rows[index]!;
++    if (item.runId === null) continue;
++    runId ??= item.runId;
++    if (item.runId !== runId) break;
++    if (item.type === "file_change" && item.status === "completed") files.add(item.fileName);
++    else if (item.type === "command_execution") tests ??= testOutcome(item);
++  }
++  return runId === null ? null : { runId, tests, editedFiles: files.size };
++}
++
++export interface FinishedTurnSummary {
++  readonly tests: TestOutcome | null;
++  readonly files: number;
++  /** Null without a checkpoint: tool calls name the files but not always their line counts. */
++  readonly lines: { readonly additions: number; readonly deletions: number } | null;
++}
++
++/** Null for a turn that changed no files and ran no tests, which has nothing to sum up. */
++export function summarizeFinishedTurn(input: {
++  readonly runId: RunId;
++  readonly work: FinishedTurnWork | null;
++  readonly checkpoint: ThreadCheckpointSummary | undefined;
++}): FinishedTurnSummary | null {
++  const work = input.work?.runId === input.runId ? input.work : null;
++  const totals =
++    input.checkpoint !== undefined && turnHasChanges(input.checkpoint)
++      ? turnChanges(input.checkpoint).totals
++      : null;
++  const files = totals?.count ?? work?.editedFiles ?? 0;
++  const tests = work?.tests ?? null;
++  if (files === 0 && tests === null) return null;
++  return {
++    tests,
++    files,
++    lines: totals && { additions: totals.additions, deletions: totals.deletions },
++  };
++}
+diff --git a/apps/web/src/components/chat/pickUpThreads.logic.ts b/apps/web/src/components/chat/pickUpThreads.logic.ts
+new file mode 100644
+index 00000000..1b1031f9
+--- /dev/null
++++ b/apps/web/src/components/chat/pickUpThreads.logic.ts
+@@ -0,0 +1,51 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
++import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
++import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
++import {
++  hasUnseenCompletion,
++  resolveThreadListRowStatus,
++} from "@t3tools/client-runtime/state/thread-status";
++
++import { crewMood, type CrewMood } from "./agentCrew.logic";
++
++const MAX_PICK_UPS = 3;
++const RECENT_MS = 3 * 24 * 60 * 60_000;
++const ORDER: ReadonlyArray<CrewMood> = ["needsUser", "worried", "happy", "asleep"];
++
++export interface PickUpThread {
++  readonly thread: EnvironmentThreadShell;
++  readonly mood: Exclude<CrewMood, "working">;
++  readonly at: string | null;
++}
++
++/** Threads worth returning to: those that wait on the user, then news, then the last few days. */
++export function pickUpThreads(input: {
++  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
++  readonly delegatedUnderParent: ReadonlySet<string>;
++  readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | undefined;
++  readonly now: string;
++}): ReadonlyArray<PickUpThread> {
++  const nowMs = Date.parse(input.now);
++  const picks: PickUpThread[] = [];
++  for (const thread of filterVisibleThreadListThreads(input.threads, {
++    delegatedUnderParent: input.delegatedUnderParent,
++  })) {
++    if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now: input.now })) {
++      continue;
++    }
++    const seen = { ...thread, lastVisitedAt: input.lastVisitedAt(thread) };
++    const mood = crewMood(resolveThreadListRowStatus(seen), hasUnseenCompletion(seen)) ?? "asleep";
++    const at = resolveThreadActivityTimestamp(thread);
++    if (mood === "working") continue;
++    if (mood === "asleep" && (at === null || nowMs - Date.parse(at) > RECENT_MS)) continue;
++    picks.push({ thread, mood, at });
++  }
++  return picks
++    .toSorted(
++      (left, right) =>
++        ORDER.indexOf(left.mood) - ORDER.indexOf(right.mood) ||
++        (right.at ?? "").localeCompare(left.at ?? ""),
++    )
++    .slice(0, MAX_PICK_UPS);
++}
+diff --git a/apps/web/src/components/chat/testRuns.logic.test.ts b/apps/web/src/components/chat/testRuns.logic.test.ts
+new file mode 100644
+index 00000000..d89f77ba
+--- /dev/null
++++ b/apps/web/src/components/chat/testRuns.logic.test.ts
+@@ -0,0 +1,41 @@
++import { describe, expect, it } from "vite-plus/test";
++
++import { isTestCommand, testOutcome } from "./testRuns.logic";
++
++const outcome = (input: string, exitCode?: number, status: "completed" | "failed" = "completed") =>
++  testOutcome({ input, status, ...(exitCode === undefined ? {} : { exitCode }) });
++
++describe("test runs", () => {
++  it.each([
++    "npm test",
++    "pnpm run test:unit",
++    "npx vitest run src/a.test.ts",
++    "CI=1 yarn jest",
++    "cd app && uv run pytest -q",
++    "python -m pytest",
++    "cargo test --workspace",
++    "bash -lc 'go test ./...'",
++    "./gradlew :app:testDebug",
++  ])("recognises %s", (input) => expect(isTestCommand(input)).toBe(true));
++
++  it.each([
++    "npm install vitest",
++    "cat jest.config.js",
++    "git commit -m 'npm test'",
++    "test -f a.txt",
++  ])("leaves out %s", (input) => expect(outcome(input, 0)).toBeNull());
++
++  it("reads the exit code only when the tests decided it", () => {
++    expect(outcome("npm test", 0)).toBe("passed");
++    expect(outcome("npm test", 1)).toBe("failed");
++    expect(outcome("npm test")).toBe("passed");
++    expect(outcome("npm test", undefined, "failed")).toBe("failed");
++    expect(outcome("cd app && npm test", 1)).toBe("failed");
++    expect(outcome("npm test && npm run build", 0)).toBe("passed");
++    expect(outcome("npm test && npm run build", 1)).toBe("unclear");
++    expect(outcome("tsc && npm test", 2)).toBe("unclear");
++    expect(outcome("npm test | tail -20", 0)).toBe("unclear");
++    expect(outcome("npm test; echo done", 0)).toBe("unclear");
++    expect(outcome("npm test || true", 0)).toBe("unclear");
++  });
++});
+diff --git a/apps/web/src/components/chat/testRuns.logic.ts b/apps/web/src/components/chat/testRuns.logic.ts
+new file mode 100644
+index 00000000..6fdeaca9
+--- /dev/null
++++ b/apps/web/src/components/chat/testRuns.logic.ts
+@@ -0,0 +1,65 @@
++import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
++import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
++
++export type TestOutcome = "passed" | "failed" | "unclear";
++
++const ASSIGNMENTS = String.raw`(?:\w+=\S*\s+)*`;
++const LAUNCHER = String.raw`(?:(?:npx|bunx|pnpm|yarn|npm|bun|vp|uv|poetry|pipenv|bundle|python3?|py)\s+(?:(?:exec|run|x|dlx|-m|-r|--silent)\s+)*)?`;
++const RUNNER = [
++  String.raw`(?:npm|pnpm|yarn|bun|vp|deno|cargo|go|dotnet|swift|mix|flutter|dart|make|mvn|rails|zig)\s+(?:(?:run|-r|-s|-q|--silent)\s+)*test(?::\S+)?`,
++  String.raw`(?:\./)?gradlew?\s+(?:\S+:)?test\w*`,
++  String.raw`(?:turbo|nx)\s+(?:run\s+)?test`,
++  String.raw`node\s+(?:--\S+\s+)*--test`,
++  String.raw`cargo\s+nextest`,
++  String.raw`xcodebuild\s+(?:\S+\s+)*test`,
++  "playwright\\s+test",
++  "cypress\\s+run",
++  "(?:vitest|jest|pytest|unittest|mocha|ava|rspec|phpunit|pest|ctest|tox|nox)",
++].join("|");
++const TEST_COMMAND = new RegExp(`^${ASSIGNMENTS}${LAUNCHER}(?:${RUNNER})(?=\\s|$)`, "u");
++const SETUP_COMMAND = /^(?:cd|pushd|export|set|source|\.)(?=\s|$)/u;
++
++type CommandItem = Pick<
++  Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>,
++  "input" | "status" | "exitCode" | "outputIndicatesFailure"
++>;
++
++function commandSteps(input: string) {
++  const steps: string[] = [];
++  const joins: string[] = [];
++  for (const part of commandDisplayText(input)
++    .trim()
++    .split(/(&&|\|\||[;|\n]|&(?=\s*$))/u)) {
++    if (/^(?:&&|\|\||[;|\n&])$/u.test(part)) joins.push(part);
++    else steps.push(part.trim());
++  }
++  return { steps, joins };
++}
++
++export function isTestCommand(input: string): boolean {
++  return commandSteps(input).steps.some((step) => TEST_COMMAND.test(step));
++}
++
++/**
++ * How a finished command's tests went, or null when it ran none. A shell reports one exit code for
++ * the whole line, so a line where another step could have set it is "unclear".
++ */
++export function testOutcome(command: CommandItem): TestOutcome | null {
++  const { steps, joins } = commandSteps(command.input);
++  const first = steps.findIndex((step) => TEST_COMMAND.test(step));
++  if (first === -1) return null;
++  if (command.status !== "completed" && command.status !== "failed") return "unclear";
++  if (joins.some((join) => join === "|" || join === "||" || join === "&")) return "unclear";
++  const failed =
++    command.exitCode === undefined
++      ? command.status === "failed" || command.outputIndicatesFailure === true
++      : command.exitCode !== 0;
++  const steady = joins.slice(first).every((join, index) => {
++    return join === "&&" || steps.slice(first + index + 1).every((step) => step === "");
++  });
++  if (!steady) return "unclear";
++  if (!failed) return "passed";
++  return steps.every((step) => step === "" || SETUP_COMMAND.test(step) || TEST_COMMAND.test(step))
++    ? "failed"
++    : "unclear";
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index f7f47ccb..01fd642d 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -145,6 +145,8 @@ import { useQuietThreadShell } from "../../state/entities";
+ import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+ import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
+ import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
++import { AgentShape } from "../chat/AgentShape";
++import { crewMood, crewSlot } from "../chat/agentCrew.logic";
+ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+ import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
+ import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+@@ -1135,6 +1137,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     isSelected,
+   });
+   const isWokeStatus = topStatus?.icon === "woke";
++  const workingSince =
++    status === "working" && thread.goal?.status !== "active"
++      ? resolveWorkingStartedAt(thread)
++      : null;
++  const agentInGutter = variant === "folder" || variant === "folder-multiline";
++  const rowMood = crewMood(status, isUnread);
++  // Inline, the character would sit beside the Done or Failed icon and say the same thing.
++  const mood = agentInGutter || rowMood === "working" || rowMood === "needsUser" ? rowMood : null;
++  const agentShape =
++    mood === null ? null : (
++      <AgentShape
++        slot={crewSlot(thread.id)}
++        mood={mood}
++        className={agentInGutter ? "size-6" : "size-4"}
++      />
++    );
+ 
+   const branchMismatch = resolveLocalCheckoutBranchMismatch({
+     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
+@@ -1994,6 +2012,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+             />
+           }
+         >
++          {agentInGutter && agentShape ? (
++            <span className="pointer-events-none absolute inset-y-0 start-2 flex items-center">
++              {agentShape}
++            </span>
++          ) : null}
+           {/* `contents` keeps one-line rows a single flex row. */}
+           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+             {inFolder || !shows("projectIcon") ? null : (
+@@ -2014,6 +2037,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+               </span>
+             )}
+             {outline && shows("projectIcon") ? projectFavicon : null}
++            {agentInGutter ? null : agentShape}
+             {draftIndicator}
+             {title}
+             {outline ? (
+@@ -2070,15 +2094,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                   ) : (inFolder || isWokeStatus) && topStatus ? (
+                     // Folder rows have no status line, so the status takes the time slot.
+                     // Outline rows keep the room for the title and show the icon alone.
+-                    <span
+-                      className={cn(
+-                        "inline-flex items-center gap-1 text-xs font-medium",
+-                        topStatus.className,
+-                      )}
+-                    >
+-                      <TopStatusIcon icon={topStatus.icon} />
+-                      {outline ? null : topStatus.label}
+-                    </span>
++                    outline ? (
++                      <span className={cn("inline-flex items-center", topStatus.className)}>
++                        <TopStatusIcon icon={topStatus.icon} />
++                      </span>
++                    ) : agentInGutter && workingSince !== null ? (
++                      // The character and the row's label already say it is working.
++                      <span aria-hidden className={cn("text-xs font-medium", topStatus.className)}>
++                        <WorkingDuration
++                          environmentId={thread.environmentId}
++                          startedAt={workingSince}
++                        />
++                      </span>
++                    ) : (
++                      <span className="text-xs">
++                        <ThreadTopStatusLabel
++                          topStatus={topStatus}
++                          status={status}
++                          thread={thread}
++                        />
++                      </span>
++                    )
+                   ) : outline ? null : (
+                     <span className="text-xs">
+                       <RelativeTimeLabel
+@@ -2244,6 +2280,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                 LINE_BADGE_ROOM_CLASS_NAME,
+               )}
+             >
++              {agentShape}
+               {draftIndicator}
+               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
+               {/* Left of the status slot, the pin would slide when hover swaps the
+diff --git a/apps/web/src/hooks/useSeenInThread.ts b/apps/web/src/hooks/useSeenInThread.ts
+new file mode 100644
+index 00000000..9b58b7e1
+--- /dev/null
++++ b/apps/web/src/hooks/useSeenInThread.ts
+@@ -0,0 +1,12 @@
++import { useState } from "react";
++
++/**
++ * Whether `condition` has held at any render since this thread came on screen. Tells something
++ * that just happened, which may ease in, from what a thread switch merely brings back.
++ */
++export function useSeenInThread(threadKey: string | null, condition: boolean): boolean {
++  const [seen, setSeen] = useState({ threadKey, held: condition });
++  const held = condition || (seen.threadKey === threadKey && seen.held);
++  if (seen.threadKey !== threadKey || seen.held !== held) setSeen({ threadKey, held });
++  return held;
++}
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 2ee7f589..a6c301b9 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -3100,6 +3100,7 @@
+   "e4213495c52a2956": "Die aktuelle Runde konnte nicht unterbrochen werden.",
+   "5a396eeba2174be7": "Kann nicht zum Chat hinzugefügt werden",
+   "730483f0d07d3c11": "Das Eingabefeld ist beschäftigt; versuche es erneut, sobald es bereit ist.",
++  "6fb6bda874919ad4": "Die Tests schlagen fehl. Finde heraus, warum, und behebe sie.",
+   "271a3606de81e9f3": "Nachrichten von Apps brauchen einen gestarteten Thread.",
+   "94dd8557c6472b2a": "Die Nachricht der App konnte nicht gesendet werden.",
+   "b0cfab8608b4fb40": ["Workflow-Ausführung öffnen: ", ["title"]],
+@@ -4516,6 +4517,15 @@
+   "08570ee0982df89d": "Wird gekoppelt...",
+   "3bbae7c96b6cbfc3": "App öffnen",
+   "b2df1f5aabfaddb7": "Zur Nachricht hinzufügen",
++  "6be2af74b5fb9779": "Denkt nach",
++  "164935886cbfdca7": "Schreibt",
++  "ce48b3e45ce1ecca": "Liest",
++  "ff8ef878caf63daa": "Sucht",
++  "a54edca92e06289c": "Bearbeitet",
++  "7cf7ed5b81c8b8f5": "Führt einen Befehl aus",
++  "0a13a8002a1f7dfd": "Führt Tests aus",
++  "4da60876726a1d3d": "Tests fehlgeschlagen",
++  "f7d23df5e44a27ba": "Agent",
+   "27418c5d14b935cf": "Verwende Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben oder Unterstrich.",
+   "706af922fb7e59d9": "Diese Nachricht hat bereits einen Schlüssel mit diesem Namen.",
+   "cabc718fa1a5c436": "Wert",
+@@ -4810,6 +4820,14 @@
+   "99c183d2407cd36d": "Füge ein Projekt hinzu, um zu starten",
+   "90f531e74be9f1ea": ["Was sollen wir in ", ["project"], " bauen?"],
+   "e89f7d6b263386e0": "Was sollen wir bauen?",
++  "0111c6c0ea7f3558": "Hallo, Nachteule",
++  "d53c97cf01e3411f": "Guten Morgen",
++  "853eebe708a9d6f5": "Guten Tag",
++  "6dea28e4ed139a6b": "Guten Abend",
++  "ffa8fb0b937b12d6": "Wartet auf deine Freigabe",
++  "ef5edd2b47698b04": "Wartet auf deine Antwort",
++  "4b11671cf89f6ee4": "Fertig, noch nicht gelesen",
++  "4f1a25ca9cd9eef7": "Mach weiter, wo du aufgehört hast",
+   "2c283e575bd29741": "Medien",
+   "b03fcaabf3fbb5a4": "Screenshot anzeigen",
+   "f25f86888fdd2484": "Barrierefreiheits-JSON anzeigen",
+@@ -4835,6 +4853,12 @@
+   "a2d36524ccd2b5fb": ["Zeilen ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Dateiinhalt",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " Treffer"], "other": [["count"], " Treffer"] }]],
++  "de01ab6af54bdf09": "Abgeschlossener Durchgang",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " Datei geändert"], "other": [["count"], " Dateien geändert"] }]],
++  "2d65fc710f4742be": "Tests bestanden",
++  "557f2c583774f62d": "Tests fehlgeschlagen",
++  "118dec968a076d7a": "Tests ausgeführt",
++  "df87ea39a1b82491": "Tests reparieren",
+   "63f75ec36920cae5": "Die Zwischenablage-API ist beim Kopieren des Gast-Links nicht verfügbar.",
+   "c7ba48a2a49be332": "Der Gast-Link konnte nicht in die Zwischenablage kopiert werden.",
+   "8d28dd7db37deb81": "Gastlink konnte nicht erstellt werden.",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index a73ec03b..b48baabd 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -2504,6 +2504,7 @@
+   "e4213495c52a2956": "Failed to interrupt the current turn.",
+   "5a396eeba2174be7": "Unable to add to chat",
+   "730483f0d07d3c11": "The composer is busy; try again once it is ready.",
++  "6fb6bda874919ad4": "The tests are failing. Find out why and fix them.",
+   "271a3606de81e9f3": "Messages from apps need a started thread.",
+   "94dd8557c6472b2a": "Could not send the app's message.",
+   "b0cfab8608b4fb40": ["Open workflow run: ", ["title"]],
+@@ -3852,6 +3853,15 @@
+   "08570ee0982df89d": "Pairing...",
+   "3bbae7c96b6cbfc3": "Open app",
+   "b2df1f5aabfaddb7": "Add to message",
++  "6be2af74b5fb9779": "Thinking",
++  "164935886cbfdca7": "Writing",
++  "ce48b3e45ce1ecca": "Reading",
++  "ff8ef878caf63daa": "Searching",
++  "a54edca92e06289c": "Editing",
++  "7cf7ed5b81c8b8f5": "Running a command",
++  "0a13a8002a1f7dfd": "Running tests",
++  "4da60876726a1d3d": "Tests failed",
++  "f7d23df5e44a27ba": "Agent",
+   "27418c5d14b935cf": "Use letters, digits and underscores, starting with a letter or underscore.",
+   "706af922fb7e59d9": "This message already has a key with that name.",
+   "cabc718fa1a5c436": "Value",
+@@ -4146,6 +4156,14 @@
+   "99c183d2407cd36d": "Add a project to start",
+   "90f531e74be9f1ea": ["What should we build in ", ["project"], "?"],
+   "e89f7d6b263386e0": "What should we build?",
++  "0111c6c0ea7f3558": "Hello, night owl",
++  "d53c97cf01e3411f": "Good morning",
++  "853eebe708a9d6f5": "Good afternoon",
++  "6dea28e4ed139a6b": "Good evening",
++  "ffa8fb0b937b12d6": "Waiting for your approval",
++  "ef5edd2b47698b04": "Waiting for your answer",
++  "4b11671cf89f6ee4": "Finished, not read yet",
++  "4f1a25ca9cd9eef7": "Pick up where you left off",
+   "2c283e575bd29741": "Media",
+   "b03fcaabf3fbb5a4": "Show screenshot",
+   "f25f86888fdd2484": "Show accessibility JSON",
+@@ -4171,6 +4189,12 @@
+   "a2d36524ccd2b5fb": ["Lines ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "File contents",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " match"], "other": [["count"], " matches"] }]],
++  "de01ab6af54bdf09": "Finished turn",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " file changed"], "other": [["count"], " files changed"] }]],
++  "2d65fc710f4742be": "Tests passed",
++  "557f2c583774f62d": "Tests failed",
++  "118dec968a076d7a": "Tests ran",
++  "df87ea39a1b82491": "Fix the tests",
+   "63f75ec36920cae5": "Clipboard API is unavailable while copying guest link.",
+   "c7ba48a2a49be332": "Failed to copy guest link to the clipboard.",
+   "8d28dd7db37deb81": "Could not create a guest link.",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index a158ce50..b902ad02 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -2986,6 +2986,7 @@
+   "e4213495c52a2956": "No se pudo interrumpir el turno actual.",
+   "5a396eeba2174be7": "No se puede añadir al chat",
+   "730483f0d07d3c11": "El cuadro de mensaje está ocupado; vuelve a intentarlo cuando esté listo.",
++  "6fb6bda874919ad4": "Las pruebas están fallando. Averigua por qué y corrígelas.",
+   "271a3606de81e9f3": "Los mensajes de apps necesitan un hilo iniciado.",
+   "94dd8557c6472b2a": "No se pudo enviar el mensaje de la app.",
+   "b0cfab8608b4fb40": ["Abrir la ejecución del flujo de trabajo: ", ["title"]],
+@@ -4346,6 +4347,15 @@
+   "08570ee0982df89d": "Emparejando...",
+   "3bbae7c96b6cbfc3": "Abrir app",
+   "b2df1f5aabfaddb7": "Añadir al mensaje",
++  "6be2af74b5fb9779": "Pensando",
++  "164935886cbfdca7": "Escribiendo",
++  "ce48b3e45ce1ecca": "Leyendo",
++  "ff8ef878caf63daa": "Buscando",
++  "a54edca92e06289c": "Editando",
++  "7cf7ed5b81c8b8f5": "Ejecutando un comando",
++  "0a13a8002a1f7dfd": "Ejecutando pruebas",
++  "4da60876726a1d3d": "Las pruebas fallaron",
++  "f7d23df5e44a27ba": "Agente",
+   "27418c5d14b935cf": "Usa letras, dígitos y guiones bajos, empezando por una letra o un guion bajo.",
+   "706af922fb7e59d9": "Este mensaje ya tiene una clave con ese nombre.",
+   "cabc718fa1a5c436": "Valor",
+@@ -4640,6 +4650,14 @@
+   "99c183d2407cd36d": "Añade un proyecto para empezar",
+   "90f531e74be9f1ea": ["¿Qué construimos en ", ["project"], "?"],
+   "e89f7d6b263386e0": "¿Qué construimos?",
++  "0111c6c0ea7f3558": "Hola, noctámbulo",
++  "d53c97cf01e3411f": "Buenos días",
++  "853eebe708a9d6f5": "Buenas tardes",
++  "6dea28e4ed139a6b": "Buenas noches",
++  "ffa8fb0b937b12d6": "Esperando tu aprobación",
++  "ef5edd2b47698b04": "Esperando tu respuesta",
++  "4b11671cf89f6ee4": "Terminado, sin leer",
++  "4f1a25ca9cd9eef7": "Retoma donde lo dejaste",
+   "2c283e575bd29741": "Multimedia",
+   "b03fcaabf3fbb5a4": "Mostrar captura de pantalla",
+   "f25f86888fdd2484": "Mostrar JSON de accesibilidad",
+@@ -4665,6 +4683,12 @@
+   "a2d36524ccd2b5fb": ["Líneas ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Contenido del archivo",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " coincidencia"], "other": [["count"], " coincidencias"] }]],
++  "de01ab6af54bdf09": "Turno terminado",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " archivo modificado"], "many": [["count"], " archivos modificados"], "other": [["count"], " archivos modificados"] }]],
++  "2d65fc710f4742be": "Pruebas superadas",
++  "557f2c583774f62d": "Las pruebas fallaron",
++  "118dec968a076d7a": "Pruebas ejecutadas",
++  "df87ea39a1b82491": "Corregir las pruebas",
+   "63f75ec36920cae5": "La API del portapapeles no está disponible al copiar el enlace de invitado.",
+   "c7ba48a2a49be332": "No se pudo copiar el enlace de invitado al portapapeles.",
+   "8d28dd7db37deb81": "No se pudo crear un enlace de invitado.",
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 1161249c..b9ef318e 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -3012,6 +3012,7 @@
+   "e4213495c52a2956": "Échec de l’interruption du tour en cours.",
+   "5a396eeba2174be7": "Impossible d’ajouter à la discussion",
+   "730483f0d07d3c11": "La zone de saisie est occupée ; réessayez quand elle sera prête.",
++  "6fb6bda874919ad4": "Les tests échouent. Trouve pourquoi et corrige-les.",
+   "271a3606de81e9f3": "Les messages des apps nécessitent un fil démarré.",
+   "94dd8557c6472b2a": "Impossible d’envoyer le message de l’app.",
+   "b0cfab8608b4fb40": ["Ouvrir l’exécution du workflow : ", ["title"]],
+@@ -4377,6 +4378,15 @@
+   "08570ee0982df89d": "Appairage...",
+   "3bbae7c96b6cbfc3": "Ouvrir l’app",
+   "b2df1f5aabfaddb7": "Ajouter au message",
++  "6be2af74b5fb9779": "Réflexion",
++  "164935886cbfdca7": "Rédaction",
++  "ce48b3e45ce1ecca": "Lecture",
++  "ff8ef878caf63daa": "Recherche",
++  "a54edca92e06289c": "Modification",
++  "7cf7ed5b81c8b8f5": "Exécution d’une commande",
++  "0a13a8002a1f7dfd": "Exécution des tests",
++  "4da60876726a1d3d": "Échec des tests",
++  "f7d23df5e44a27ba": "Agent",
+   "27418c5d14b935cf": "Utilisez des lettres, des chiffres et des tirets bas, en commençant par une lettre ou un tiret bas.",
+   "706af922fb7e59d9": "Ce message contient déjà une clé portant ce nom.",
+   "cabc718fa1a5c436": "Valeur",
+@@ -4671,6 +4681,14 @@
+   "99c183d2407cd36d": "Ajoutez un projet pour commencer",
+   "90f531e74be9f1ea": ["Que devons-nous construire dans ", ["project"], " ?"],
+   "e89f7d6b263386e0": "Que construit-on ?",
++  "0111c6c0ea7f3558": "Bonsoir, oiseau de nuit",
++  "d53c97cf01e3411f": "Bonjour",
++  "853eebe708a9d6f5": "Bon après-midi",
++  "6dea28e4ed139a6b": "Bonsoir",
++  "ffa8fb0b937b12d6": "En attente de votre approbation",
++  "ef5edd2b47698b04": "En attente de votre réponse",
++  "4b11671cf89f6ee4": "Terminé, pas encore lu",
++  "4f1a25ca9cd9eef7": "Reprenez là où vous en étiez",
+   "2c283e575bd29741": "Médias",
+   "b03fcaabf3fbb5a4": "Afficher la capture d’écran",
+   "f25f86888fdd2484": "Afficher le JSON d’accessibilité",
+@@ -4696,6 +4714,12 @@
+   "a2d36524ccd2b5fb": ["Lignes ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Contenu du fichier",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " correspondance"], "other": [["count"], " correspondances"] }]],
++  "de01ab6af54bdf09": "Tour terminé",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " fichier modifié"], "many": [["count"], " fichiers modifiés"], "other": [["count"], " fichiers modifiés"] }]],
++  "2d65fc710f4742be": "Tests réussis",
++  "557f2c583774f62d": "Échec des tests",
++  "118dec968a076d7a": "Tests exécutés",
++  "df87ea39a1b82491": "Corriger les tests",
+   "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
+   "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
+   "8d28dd7db37deb81": "Impossible de créer un lien invité.",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index d0467fd5..5f3713ca 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -3026,6 +3026,7 @@
+   "e4213495c52a2956": "現在のターンを中断できませんでした。",
+   "5a396eeba2174be7": "チャットに追加できません",
+   "730483f0d07d3c11": "入力欄がビジー状態です。準備ができてからもう一度お試しください。",
++  "6fb6bda874919ad4": "テストが失敗しています。原因を調べて修正してください。",
+   "271a3606de81e9f3": "アプリからのメッセージには開始済みのスレッドが必要です。",
+   "94dd8557c6472b2a": "アプリのメッセージを送信できませんでした。",
+   "b0cfab8608b4fb40": ["ワークフロー実行を開く: ", ["title"]],
+@@ -4420,6 +4421,15 @@
+   "08570ee0982df89d": "ペアリングしています...",
+   "3bbae7c96b6cbfc3": "アプリを開く",
+   "b2df1f5aabfaddb7": "メッセージに追加",
++  "6be2af74b5fb9779": "思考中",
++  "164935886cbfdca7": "執筆中",
++  "ce48b3e45ce1ecca": "読み取り中",
++  "ff8ef878caf63daa": "検索中",
++  "a54edca92e06289c": "編集中",
++  "7cf7ed5b81c8b8f5": "コマンドを実行中",
++  "0a13a8002a1f7dfd": "テストを実行中",
++  "4da60876726a1d3d": "テスト失敗",
++  "f7d23df5e44a27ba": "エージェント",
+   "27418c5d14b935cf": "英字、数字、アンダースコアを使い、英字またはアンダースコアで始めてください。",
+   "706af922fb7e59d9": "このメッセージには同じ名前のキーがすでにあります。",
+   "cabc718fa1a5c436": "値",
+@@ -4714,6 +4724,14 @@
+   "99c183d2407cd36d": "開始するにはプロジェクトを追加してください",
+   "90f531e74be9f1ea": [["project"], " で何を作りますか？"],
+   "e89f7d6b263386e0": "何を作りましょうか？",
++  "0111c6c0ea7f3558": "夜更かしですね",
++  "d53c97cf01e3411f": "おはようございます",
++  "853eebe708a9d6f5": "こんにちは",
++  "6dea28e4ed139a6b": "こんばんは",
++  "ffa8fb0b937b12d6": "承認を待っています",
++  "ef5edd2b47698b04": "回答を待っています",
++  "4b11671cf89f6ee4": "完了、未読",
++  "4f1a25ca9cd9eef7": "前回の続きから",
+   "2c283e575bd29741": "メディア",
+   "b03fcaabf3fbb5a4": "スクリーンショットを表示",
+   "f25f86888fdd2484": "アクセシビリティ JSON を表示",
+@@ -4739,6 +4757,12 @@
+   "a2d36524ccd2b5fb": [["lineStart"], "–", ["lineEnd"], " 行目"],
+   "f63fb71a692af97e": "ファイルの内容",
+   "a74ff7b09cc64019": [["count", "plural", { "other": [["count"], " 件一致"] }]],
++  "de01ab6af54bdf09": "完了したターン",
++  "2c0675cc4a73fd46": [["count", "plural", { "other": [["count"], " 個のファイルを変更"] }]],
++  "2d65fc710f4742be": "テスト合格",
++  "557f2c583774f62d": "テスト失敗",
++  "118dec968a076d7a": "テスト実行済み",
++  "df87ea39a1b82491": "テストを修正",
+   "63f75ec36920cae5": "ゲストリンクをコピーする際にクリップボード API を利用できませんでした。",
+   "c7ba48a2a49be332": "ゲストリンクをクリップボードにコピーできませんでした。",
+   "8d28dd7db37deb81": "ゲストリンクを作成できませんでした。",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index f088b196..0ae829c5 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -2334,6 +2334,7 @@
+   "e4213495c52a2956": "현재 턴을 중단하지 못했습니다.",
+   "5a396eeba2174be7": "채팅에 추가할 수 없습니다",
+   "730483f0d07d3c11": "입력창이 사용 중입니다. 준비되면 다시 시도하세요.",
++  "6fb6bda874919ad4": "테스트가 실패하고 있습니다. 원인을 찾아 수정해 주세요.",
+   "271a3606de81e9f3": "앱의 메시지를 받으려면 시작된 스레드가 필요합니다.",
+   "94dd8557c6472b2a": "앱의 메시지를 보낼 수 없습니다.",
+   "b0cfab8608b4fb40": ["워크플로 실행 열기: ", ["title"]],
+@@ -3658,6 +3659,15 @@
+   "08570ee0982df89d": "페어링하는 중...",
+   "3bbae7c96b6cbfc3": "앱 열기",
+   "b2df1f5aabfaddb7": "메시지에 추가",
++  "6be2af74b5fb9779": "생각 중",
++  "164935886cbfdca7": "작성 중",
++  "ce48b3e45ce1ecca": "읽는 중",
++  "ff8ef878caf63daa": "검색 중",
++  "a54edca92e06289c": "편집 중",
++  "7cf7ed5b81c8b8f5": "명령 실행 중",
++  "0a13a8002a1f7dfd": "테스트 실행 중",
++  "4da60876726a1d3d": "테스트 실패",
++  "f7d23df5e44a27ba": "에이전트",
+   "27418c5d14b935cf": "영문자, 숫자, 밑줄을 사용하고 영문자나 밑줄로 시작하세요.",
+   "706af922fb7e59d9": "이 메시지에 같은 이름의 키가 이미 있습니다.",
+   "cabc718fa1a5c436": "값",
+@@ -3952,6 +3962,14 @@
+   "99c183d2407cd36d": "시작하려면 프로젝트를 추가하세요",
+   "90f531e74be9f1ea": [["project"], "에서 무엇을 만들까요?"],
+   "e89f7d6b263386e0": "무엇을 만들어 볼까요?",
++  "0111c6c0ea7f3558": "안녕하세요, 올빼미님",
++  "d53c97cf01e3411f": "좋은 아침이에요",
++  "853eebe708a9d6f5": "좋은 오후예요",
++  "6dea28e4ed139a6b": "좋은 저녁이에요",
++  "ffa8fb0b937b12d6": "승인 대기 중",
++  "ef5edd2b47698b04": "답변 대기 중",
++  "4b11671cf89f6ee4": "완료됨, 읽지 않음",
++  "4f1a25ca9cd9eef7": "하던 작업 이어가기",
+   "2c283e575bd29741": "미디어",
+   "b03fcaabf3fbb5a4": "스크린샷 표시",
+   "f25f86888fdd2484": "접근성 JSON 표시",
+@@ -3977,6 +3995,12 @@
+   "a2d36524ccd2b5fb": [["lineStart"], "–", ["lineEnd"], "행"],
+   "f63fb71a692af97e": "파일 내용",
+   "a74ff7b09cc64019": [["count", "plural", { "other": [["count"], "개 일치"] }]],
++  "de01ab6af54bdf09": "완료된 턴",
++  "2c0675cc4a73fd46": [["count", "plural", { "other": ["파일 ", ["count"], "개 변경됨"] }]],
++  "2d65fc710f4742be": "테스트 통과",
++  "557f2c583774f62d": "테스트 실패",
++  "118dec968a076d7a": "테스트 실행됨",
++  "df87ea39a1b82491": "테스트 수정",
+   "63f75ec36920cae5": "게스트 링크를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
+   "c7ba48a2a49be332": "게스트 링크를 클립보드에 복사하지 못했습니다.",
+   "8d28dd7db37deb81": "게스트 링크를 만들 수 없습니다.",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index 0ca1bd54..9780187d 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -3441,6 +3441,7 @@
+   "e4213495c52a2956": "Nie udało się przerwać bieżącej tury.",
+   "5a396eeba2174be7": "Nie można dodać do czatu",
+   "730483f0d07d3c11": "Kompozytor jest zajęty; spróbuj ponownie, gdy będzie gotowy.",
++  "6fb6bda874919ad4": "Testy nie przechodzą. Sprawdź dlaczego i je napraw.",
+   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
+   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
+   "b0cfab8608b4fb40": ["Otwórz uruchomienie przepływu pracy: ", ["title"]],
+@@ -4850,6 +4851,15 @@
+   "08570ee0982df89d": "Parowanie...",
+   "3bbae7c96b6cbfc3": "Otwórz aplikację",
+   "b2df1f5aabfaddb7": "Dodaj do wiadomości",
++  "6be2af74b5fb9779": "Myśli",
++  "164935886cbfdca7": "Pisze",
++  "ce48b3e45ce1ecca": "Czyta",
++  "ff8ef878caf63daa": "Szuka",
++  "a54edca92e06289c": "Edytuje",
++  "7cf7ed5b81c8b8f5": "Uruchamia polecenie",
++  "0a13a8002a1f7dfd": "Uruchamia testy",
++  "4da60876726a1d3d": "Testy nie przeszły",
++  "f7d23df5e44a27ba": "Agent",
+   "27418c5d14b935cf": "Użyj liter, cyfr i podkreśleń, zaczynając od litery lub podkreślenia.",
+   "706af922fb7e59d9": "Ta wiadomość ma już klucz o tej nazwie.",
+   "cabc718fa1a5c436": "Wartość",
+@@ -5149,6 +5159,14 @@
+   "99c183d2407cd36d": "Dodaj projekt, aby rozpocząć",
+   "90f531e74be9f1ea": ["Co mamy zbudować w ", ["project"], "?"],
+   "e89f7d6b263386e0": "Co mamy zbudować?",
++  "0111c6c0ea7f3558": "Witaj, nocny marku",
++  "d53c97cf01e3411f": "Dzień dobry",
++  "853eebe708a9d6f5": "Dzień dobry",
++  "6dea28e4ed139a6b": "Dobry wieczór",
++  "ffa8fb0b937b12d6": "Czeka na Twoją zgodę",
++  "ef5edd2b47698b04": "Czeka na Twoją odpowiedź",
++  "4b11671cf89f6ee4": "Gotowe, nieprzeczytane",
++  "4f1a25ca9cd9eef7": "Wróć do przerwanej pracy",
+   "2c283e575bd29741": "Multimedia",
+   "b03fcaabf3fbb5a4": "Pokaż zrzut ekranu",
+   "f25f86888fdd2484": "Pokaż JSON dostępności",
+@@ -5174,6 +5192,12 @@
+   "a2d36524ccd2b5fb": ["Wiersze ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Zawartość pliku",
+   "a74ff7b09cc64019": [["count", "plural", { "few": [["count"], " dopasowania"], "many": [["count"], " dopasowań"], "one": [["count"], " dopasowanie"], "other": [["count"], " dopasowań"] }]],
++  "de01ab6af54bdf09": "Zakończona tura",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " plik zmieniony"], "few": [["count"], " pliki zmienione"], "many": [["count"], " plików zmienionych"], "other": [["count"], " pliku zmienionego"] }]],
++  "2d65fc710f4742be": "Testy przeszły",
++  "557f2c583774f62d": "Testy nie przeszły",
++  "118dec968a076d7a": "Testy uruchomione",
++  "df87ea39a1b82491": "Napraw testy",
+   "63f75ec36920cae5": "Clipboard API jest niedostępne podczas kopiowania linku gościa.",
+   "c7ba48a2a49be332": "Nie udało się skopiować linku gościa do schowka.",
+   "8d28dd7db37deb81": "Nie udało się utworzyć linku gościa.",
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 9f39b28d..4743f50e 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -2950,6 +2950,7 @@
+   "e4213495c52a2956": "Falha ao interromper o turno atual.",
+   "5a396eeba2174be7": "Não foi possível adicionar ao chat",
+   "730483f0d07d3c11": "O editor de mensagens está ocupado; tente novamente quando estiver pronto.",
++  "6fb6bda874919ad4": "Os testes estão falhando. Descubra o motivo e corrija-os.",
+   "271a3606de81e9f3": "Mensagens de apps precisam de uma thread iniciada.",
+   "94dd8557c6472b2a": "Não foi possível enviar a mensagem do app.",
+   "b0cfab8608b4fb40": ["Abrir a execução do workflow: ", ["title"]],
+@@ -4310,6 +4311,15 @@
+   "08570ee0982df89d": "Pareando...",
+   "3bbae7c96b6cbfc3": "Abrir app",
+   "b2df1f5aabfaddb7": "Adicionar à mensagem",
++  "6be2af74b5fb9779": "Pensando",
++  "164935886cbfdca7": "Escrevendo",
++  "ce48b3e45ce1ecca": "Lendo",
++  "ff8ef878caf63daa": "Pesquisando",
++  "a54edca92e06289c": "Editando",
++  "7cf7ed5b81c8b8f5": "Executando um comando",
++  "0a13a8002a1f7dfd": "Executando testes",
++  "4da60876726a1d3d": "Os testes falharam",
++  "f7d23df5e44a27ba": "Agente",
+   "27418c5d14b935cf": "Use letras, dígitos e sublinhados, começando com uma letra ou sublinhado.",
+   "706af922fb7e59d9": "Esta mensagem já tem uma chave com esse nome.",
+   "cabc718fa1a5c436": "Valor",
+@@ -4604,6 +4614,14 @@
+   "99c183d2407cd36d": "Adicione um projeto para começar",
+   "90f531e74be9f1ea": ["O que vamos construir em ", ["project"], "?"],
+   "e89f7d6b263386e0": "O que vamos construir?",
++  "0111c6c0ea7f3558": "Olá, coruja",
++  "d53c97cf01e3411f": "Bom dia",
++  "853eebe708a9d6f5": "Boa tarde",
++  "6dea28e4ed139a6b": "Boa noite",
++  "ffa8fb0b937b12d6": "Aguardando sua aprovação",
++  "ef5edd2b47698b04": "Aguardando sua resposta",
++  "4b11671cf89f6ee4": "Concluído, não lido",
++  "4f1a25ca9cd9eef7": "Continue de onde parou",
+   "2c283e575bd29741": "Mídia",
+   "b03fcaabf3fbb5a4": "Mostrar captura de tela",
+   "f25f86888fdd2484": "Mostrar JSON de acessibilidade",
+@@ -4629,6 +4647,12 @@
+   "a2d36524ccd2b5fb": ["Linhas ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Conteúdo do arquivo",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " correspondência"], "other": [["count"], " correspondências"] }]],
++  "de01ab6af54bdf09": "Turno concluído",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " arquivo alterado"], "many": [["count"], " arquivos alterados"], "other": [["count"], " arquivos alterados"] }]],
++  "2d65fc710f4742be": "Testes aprovados",
++  "557f2c583774f62d": "Os testes falharam",
++  "118dec968a076d7a": "Testes executados",
++  "df87ea39a1b82491": "Corrigir os testes",
+   "63f75ec36920cae5": "A API da área de transferência não está disponível ao copiar o link de convidado.",
+   "c7ba48a2a49be332": "Falha ao copiar o link de convidado para a área de transferência.",
+   "8d28dd7db37deb81": "Não foi possível criar um link de convidado.",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 90cee890..e06dda6f 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -3227,6 +3227,7 @@
+   "e4213495c52a2956": "Не удалось прервать текущий ход.",
+   "5a396eeba2174be7": "Не удалось добавить в чат",
+   "730483f0d07d3c11": "Поле ввода занято; повторите, когда оно будет готово.",
++  "6fb6bda874919ad4": "Тесты не проходят. Выясни причину и исправь их.",
+   "271a3606de81e9f3": "Для сообщений из приложений нужен начатый тред.",
+   "94dd8557c6472b2a": "Не удалось отправить сообщение приложения.",
+   "b0cfab8608b4fb40": ["Открыть запуск воркфлоу: ", ["title"]],
+@@ -4722,6 +4723,15 @@
+   "08570ee0982df89d": "Сопряжение...",
+   "3bbae7c96b6cbfc3": "Открыть приложение",
+   "b2df1f5aabfaddb7": "Добавить в сообщение",
++  "6be2af74b5fb9779": "Думает",
++  "164935886cbfdca7": "Пишет",
++  "ce48b3e45ce1ecca": "Читает",
++  "ff8ef878caf63daa": "Ищет",
++  "a54edca92e06289c": "Редактирует",
++  "7cf7ed5b81c8b8f5": "Выполняет команду",
++  "0a13a8002a1f7dfd": "Запускает тесты",
++  "4da60876726a1d3d": "Тесты не пройдены",
++  "f7d23df5e44a27ba": "Агент",
+   "27418c5d14b935cf": "Используйте буквы, цифры и подчёркивания; имя должно начинаться с буквы или подчёркивания.",
+   "706af922fb7e59d9": "В этом сообщении уже есть ключ с таким именем.",
+   "cabc718fa1a5c436": "Значение",
+@@ -5037,6 +5047,14 @@
+   "99c183d2407cd36d": "Добавьте проект, чтобы начать",
+   "90f531e74be9f1ea": ["Что будем создавать в ", ["project"], "?"],
+   "e89f7d6b263386e0": "Что будем делать?",
++  "0111c6c0ea7f3558": "Привет, полуночник",
++  "d53c97cf01e3411f": "Доброе утро",
++  "853eebe708a9d6f5": "Добрый день",
++  "6dea28e4ed139a6b": "Добрый вечер",
++  "ffa8fb0b937b12d6": "Ждёт вашего одобрения",
++  "ef5edd2b47698b04": "Ждёт вашего ответа",
++  "4b11671cf89f6ee4": "Готово, не прочитано",
++  "4f1a25ca9cd9eef7": "Продолжите с того места, где остановились",
+   "2c283e575bd29741": "Медиа",
+   "b03fcaabf3fbb5a4": "Показать скриншот",
+   "f25f86888fdd2484": "Показать JSON специальных возможностей",
+@@ -5062,6 +5080,12 @@
+   "a2d36524ccd2b5fb": ["Строки ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Содержимое файла",
+   "a74ff7b09cc64019": [["count", "plural", { "few": [["count"], " совпадения"], "many": [["count"], " совпадений"], "one": [["count"], " совпадение"], "other": [["count"], " совпадения"] }]],
++  "de01ab6af54bdf09": "Завершённый ход",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " файл изменён"], "few": [["count"], " файла изменено"], "many": [["count"], " файлов изменено"], "other": [["count"], " файла изменено"] }]],
++  "2d65fc710f4742be": "Тесты пройдены",
++  "557f2c583774f62d": "Тесты не пройдены",
++  "118dec968a076d7a": "Тесты запускались",
++  "df87ea39a1b82491": "Исправить тесты",
+   "63f75ec36920cae5": "API буфера обмена недоступен при копировании гостевой ссылки.",
+   "c7ba48a2a49be332": "Не удалось скопировать гостевую ссылку в буфер обмена.",
+   "8d28dd7db37deb81": "Не удалось создать гостевую ссылку.",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 165255cc..3f1b6c06 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -2756,6 +2756,7 @@
+   "e4213495c52a2956": "Det gick inte att avbryta den aktuella omgången.",
+   "5a396eeba2174be7": "Det gick inte att lägga till i chatten",
+   "730483f0d07d3c11": "Inmatningsfältet är upptaget; försök igen när det är redo.",
++  "6fb6bda874919ad4": "Testerna misslyckas. Ta reda på varför och åtgärda dem.",
+   "271a3606de81e9f3": "Meddelanden från appar kräver en startad tråd.",
+   "94dd8557c6472b2a": "Kunde inte skicka appens meddelande.",
+   "b0cfab8608b4fb40": ["Öppna arbetsflödeskörning: ", ["title"]],
+@@ -4104,6 +4105,15 @@
+   "08570ee0982df89d": "Parkopplar...",
+   "3bbae7c96b6cbfc3": "Öppna app",
+   "b2df1f5aabfaddb7": "Lägg till i meddelandet",
++  "6be2af74b5fb9779": "Tänker",
++  "164935886cbfdca7": "Skriver",
++  "ce48b3e45ce1ecca": "Läser",
++  "ff8ef878caf63daa": "Söker",
++  "a54edca92e06289c": "Redigerar",
++  "7cf7ed5b81c8b8f5": "Kör ett kommando",
++  "0a13a8002a1f7dfd": "Kör tester",
++  "4da60876726a1d3d": "Testerna misslyckades",
++  "f7d23df5e44a27ba": "Agent",
+   "27418c5d14b935cf": "Använd bokstäver, siffror och understreck, och börja med en bokstav eller ett understreck.",
+   "706af922fb7e59d9": "Det här meddelandet har redan en nyckel med det namnet.",
+   "cabc718fa1a5c436": "Värde",
+@@ -4398,6 +4408,14 @@
+   "99c183d2407cd36d": "Lägg till ett projekt för att starta",
+   "90f531e74be9f1ea": ["Vad ska vi bygga i ", ["project"], "?"],
+   "e89f7d6b263386e0": "Vad ska vi bygga?",
++  "0111c6c0ea7f3558": "Hej, nattuggla",
++  "d53c97cf01e3411f": "God morgon",
++  "853eebe708a9d6f5": "God eftermiddag",
++  "6dea28e4ed139a6b": "God kväll",
++  "ffa8fb0b937b12d6": "Väntar på ditt godkännande",
++  "ef5edd2b47698b04": "Väntar på ditt svar",
++  "4b11671cf89f6ee4": "Klar, inte läst än",
++  "4f1a25ca9cd9eef7": "Fortsätt där du slutade",
+   "2c283e575bd29741": "Media",
+   "b03fcaabf3fbb5a4": "Visa skärmbild",
+   "f25f86888fdd2484": "Visa tillgänglighets-JSON",
+@@ -4423,6 +4441,12 @@
+   "a2d36524ccd2b5fb": ["Rader ", ["lineStart"], "–", ["lineEnd"]],
+   "f63fb71a692af97e": "Filinnehåll",
+   "a74ff7b09cc64019": [["count", "plural", { "one": [["count"], " träff"], "other": [["count"], " träffar"] }]],
++  "de01ab6af54bdf09": "Avslutad tur",
++  "2c0675cc4a73fd46": [["count", "plural", { "one": [["count"], " fil ändrad"], "other": [["count"], " filer ändrade"] }]],
++  "2d65fc710f4742be": "Testerna godkända",
++  "557f2c583774f62d": "Testerna misslyckades",
++  "118dec968a076d7a": "Tester kördes",
++  "df87ea39a1b82491": "Åtgärda testerna",
+   "63f75ec36920cae5": "Urklipps-API:t är inte tillgängligt vid kopiering av gästlänken.",
+   "c7ba48a2a49be332": "Kunde inte kopiera gästlänken till urklipp.",
+   "8d28dd7db37deb81": "Kunde inte skapa en gästlänk.",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 2286aee4..e0f5f0f6 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -2131,6 +2131,7 @@
+   "e4213495c52a2956": "无法中断当前这一轮。",
+   "5a396eeba2174be7": "无法添加到聊天",
+   "730483f0d07d3c11": "输入框正忙，请在就绪后重试。",
++  "6fb6bda874919ad4": "测试未通过。请找出原因并修复。",
+   "271a3606de81e9f3": "来自应用的消息需要已开始的会话。",
+   "94dd8557c6472b2a": "无法发送应用的消息。",
+   "b0cfab8608b4fb40": ["打开工作流运行：", ["title"]],
+@@ -3455,6 +3456,15 @@
+   "08570ee0982df89d": "正在配对…",
+   "3bbae7c96b6cbfc3": "打开应用",
+   "b2df1f5aabfaddb7": "添加到消息",
++  "6be2af74b5fb9779": "思考中",
++  "164935886cbfdca7": "撰写中",
++  "ce48b3e45ce1ecca": "读取中",
++  "ff8ef878caf63daa": "搜索中",
++  "a54edca92e06289c": "编辑中",
++  "7cf7ed5b81c8b8f5": "正在运行命令",
++  "0a13a8002a1f7dfd": "正在运行测试",
++  "4da60876726a1d3d": "测试失败",
++  "f7d23df5e44a27ba": "智能体",
+   "27418c5d14b935cf": "请使用字母、数字和下划线，并以字母或下划线开头。",
+   "706af922fb7e59d9": "此消息中已有同名的密钥。",
+   "cabc718fa1a5c436": "值",
+@@ -3749,6 +3759,14 @@
+   "99c183d2407cd36d": "添加一个项目以开始",
+   "90f531e74be9f1ea": ["要在 ", ["project"], " 中构建什么？"],
+   "e89f7d6b263386e0": "我们要构建什么？",
++  "0111c6c0ea7f3558": "你好，夜猫子",
++  "d53c97cf01e3411f": "早上好",
++  "853eebe708a9d6f5": "下午好",
++  "6dea28e4ed139a6b": "晚上好",
++  "ffa8fb0b937b12d6": "等待你批准",
++  "ef5edd2b47698b04": "等待你回答",
++  "4b11671cf89f6ee4": "已完成，未读",
++  "4f1a25ca9cd9eef7": "从上次中断处继续",
+   "2c283e575bd29741": "媒体",
+   "b03fcaabf3fbb5a4": "显示截图",
+   "f25f86888fdd2484": "显示无障碍 JSON",
+@@ -3774,6 +3792,12 @@
+   "a2d36524ccd2b5fb": ["第 ", ["lineStart"], "–", ["lineEnd"], " 行"],
+   "f63fb71a692af97e": "文件内容",
+   "a74ff7b09cc64019": [["count", "plural", { "other": [["count"], " 处匹配"] }]],
++  "de01ab6af54bdf09": "已完成的回合",
++  "2c0675cc4a73fd46": [["count", "plural", { "other": [["count"], " 个文件已更改"] }]],
++  "2d65fc710f4742be": "测试通过",
++  "557f2c583774f62d": "测试失败",
++  "118dec968a076d7a": "已运行测试",
++  "df87ea39a1b82491": "修复测试",
+   "63f75ec36920cae5": "复制访客链接时剪贴板 API 不可用。",
+   "c7ba48a2a49be332": "无法将访客链接复制到剪贴板。",
+   "8d28dd7db37deb81": "无法创建访客链接。",
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index 26eff263..99171810 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -274,8 +274,23 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   --animate-step-in: step-in 180ms ease-out;
+   --animate-step-ping: step-ping 520ms ease-out;
+   --animate-check-draw: check-draw 200ms ease-out;
++  /* A card or the first chat of a thread easing into place, once. */
++  --animate-settle-in: settle-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+   /* The voice level's bars grow in once when its capsule appears. */
+   --animate-voice-level-in: voice-level-in 240ms ease-out;
++  /* The agent crew moves in short stepped bursts between holds, never a frame per vsync. */
++  --animate-crew-squash: crew-squash 2.8s infinite var(--crew-delay, 0s);
++  --animate-crew-rock: crew-rock 3.2s infinite var(--crew-delay, 0s);
++  --animate-crew-turn: crew-turn 3s infinite var(--crew-delay, 0s);
++  --animate-crew-tap: crew-tap 1.8s infinite var(--crew-delay, 0s);
++  --animate-crew-tap-late: crew-tap 1.8s infinite calc(var(--crew-delay, 0s) + 0.15s);
++  --animate-crew-foot: crew-foot 2s infinite var(--crew-delay, 0s);
++  --animate-crew-scan: crew-scan 3.6s infinite var(--crew-delay, 0s);
++  --animate-crew-think: crew-think 2.4s step-end infinite var(--crew-delay, 0s);
++  --animate-crew-cheer: crew-hop 1.6s 2;
++  --animate-crew-hop: crew-hop 1.6s infinite var(--crew-delay, 0s);
++  --animate-crew-glance: crew-glance 6s infinite var(--crew-delay, 0s);
++  --animate-crew-blink: crew-blink 3.7s step-end infinite var(--crew-delay, 0s);
+   --color-warning-foreground: var(--warning-foreground);
+   --color-warning: var(--warning);
+   --color-warning-surface: var(--warning-surface);
+@@ -294,6 +309,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   --color-info-foreground: var(--info-foreground);
+   --color-info: var(--info);
+   --color-guest: var(--guest);
++  --color-crew-ink: oklch(21% 0.02 265);
++  --color-crew-paper: oklch(98% 0.008 90);
++  --color-crew-teal: #67b8a7;
++  --color-crew-violet: #8b55ff;
++  --color-crew-pink: #e04e98;
++  --color-crew-yellow: #f2c14b;
++  --color-crew-blue: #4ea3f0;
++  --color-crew-orange: #f07f4f;
+   --color-guest-foreground: var(--guest-foreground);
+   --color-guest-surface: var(--guest-surface);
+   --color-destructive-foreground: var(--destructive-foreground);
+@@ -396,6 +419,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+       translate: 0 4px;
+     }
+   }
++  @keyframes settle-in {
++    from {
++      opacity: 0;
++      translate: 0 var(--settle-distance, 0px);
++    }
++  }
+   @keyframes step-ping {
+     from {
+       opacity: 0.55;
+@@ -417,6 +446,172 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+       scale: 1 0.2;
+     }
+   }
++  @keyframes crew-squash {
++    0%,
++    55%,
++    100% {
++      translate: 0 0;
++      scale: 1 1;
++      animation-timing-function: steps(5);
++    }
++    12% {
++      translate: 0 2px;
++      scale: 1.07 0.93;
++      animation-timing-function: steps(5);
++    }
++    26% {
++      translate: 0 -4px;
++      scale: 0.96 1.05;
++      animation-timing-function: steps(5);
++    }
++    40% {
++      translate: 0 1px;
++      scale: 1.04 0.96;
++      animation-timing-function: steps(5);
++    }
++  }
++  @keyframes crew-rock {
++    0%,
++    60%,
++    100% {
++      rotate: 0deg;
++      animation-timing-function: steps(5);
++    }
++    15% {
++      rotate: -16deg;
++      animation-timing-function: steps(8);
++    }
++    35% {
++      rotate: 14deg;
++      animation-timing-function: steps(6);
++    }
++    48% {
++      rotate: -5deg;
++      animation-timing-function: steps(4);
++    }
++  }
++  /* A sixth of a turn, which is where the six-sided shapes repeat. */
++  @keyframes crew-turn {
++    0% {
++      rotate: 0deg;
++      animation-timing-function: steps(14);
++    }
++    35%,
++    100% {
++      rotate: 60deg;
++    }
++  }
++  @keyframes crew-tap {
++    0%,
++    16%,
++    32%,
++    48%,
++    100% {
++      translate: 0 0;
++      animation-timing-function: steps(2);
++    }
++    8%,
++    24%,
++    40% {
++      translate: 0 4px;
++      animation-timing-function: steps(2);
++    }
++  }
++  @keyframes crew-foot {
++    0%,
++    20%,
++    40%,
++    100% {
++      rotate: 0deg;
++      animation-timing-function: steps(3);
++    }
++    10%,
++    30% {
++      rotate: -24deg;
++      animation-timing-function: steps(2);
++    }
++  }
++  @keyframes crew-scan {
++    0%,
++    100% {
++      translate: -5px 3px;
++      animation-timing-function: steps(6);
++    }
++    30%,
++    50% {
++      translate: 5px 3px;
++      animation-timing-function: steps(4);
++    }
++    60% {
++      translate: -5px 5px;
++      animation-timing-function: steps(6);
++    }
++    88% {
++      translate: 5px 5px;
++      animation-timing-function: steps(4);
++    }
++  }
++  @keyframes crew-think {
++    0% {
++      opacity: 1;
++    }
++    40% {
++      opacity: 0.35;
++    }
++    60% {
++      opacity: 1;
++    }
++  }
++  @keyframes crew-hop {
++    0%,
++    40%,
++    100% {
++      translate: 0 0;
++      animation-timing-function: steps(4);
++    }
++    10%,
++    30% {
++      translate: 0 -6px;
++      animation-timing-function: steps(4);
++    }
++    20% {
++      translate: 0 0;
++      animation-timing-function: steps(4);
++    }
++  }
++  @keyframes crew-glance {
++    0%,
++    18%,
++    94%,
++    100% {
++      translate: 0 0;
++      animation-timing-function: steps(4);
++    }
++    22%,
++    40% {
++      translate: -9px 2px;
++      animation-timing-function: steps(5);
++    }
++    45%,
++    64% {
++      translate: 5px -7px;
++      animation-timing-function: steps(5);
++    }
++    69%,
++    90% {
++      translate: 3px 6px;
++      animation-timing-function: steps(4);
++    }
++  }
++  @keyframes crew-blink {
++    0%,
++    95% {
++      scale: 1 1;
++    }
++    91% {
++      scale: 1 0.15;
++    }
++  }
+   @keyframes status-ping {
+     /* Burst first (immediate feedback for click ripples), then hold
+        invisible for the rest of the cycle. Mirrors animate-ping's
+diff --git a/packages/client-runtime/src/work-log/presentation.ts b/packages/client-runtime/src/work-log/presentation.ts
+index 9efea6e4..46e72f2b 100644
+--- a/packages/client-runtime/src/work-log/presentation.ts
++++ b/packages/client-runtime/src/work-log/presentation.ts
+@@ -1018,6 +1018,8 @@ export function summarizeToolGroup(
+   entries: ReadonlyArray<WorkLogPresentationEntry>,
+   resolve: M = mSource,
+   locale?: string,
++  /** How many kinds of action the summary names before it counts the rest as "other". */
++  namedKinds = 2,
+ ): {
+   summary: string;
+   hasFailure: boolean;
+@@ -1074,7 +1076,7 @@ export function summarizeToolGroup(
+   }));
+   const selected = [...summaries]
+     .sort((a, b) => a.priority - b.priority || a.index - b.index)
+-    .slice(0, 2)
++    .slice(0, namedKinds)
+     .sort((a, b) => a.index - b.index);
+   const labels = selected.map(({ label }) => label);
+   if (sources.size > 0) {
