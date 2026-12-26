@@ -124,7 +124,7 @@ printf '\n\033[1mAgentfiles installer\033[0m\n'
 printf 'repo:   %s\n' "$REPO_DIR"
 printf 'backup: %s\n\n' "$BACKUP_DIR"
 
-for name in AGENTS.md DESIGN.md templates; do
+for name in AGENTS.md DESIGN.md UI.md templates; do
   link_path "$REPO_DIR/agents/$name" "$HOME/.agents/$name"
 done
 

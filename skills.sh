@@ -12,7 +12,11 @@ skills https://design.how '*'
 skills Leonxlnx/taste-skill design-taste-frontend taste-copywriting
 skills vercel-labs/skills find-skills
 skills s1dashu/quiet-md quiet-md
-skills blader/napkin napkin
+skills jakubkrehel/skills better-typography better-writing
+skills emilkowalski/skills emil-design-eng
+skills Dammyjay93/interface-design interface-design
+skills Jakubantalik/transitions.dev transitions-dev
+skills ibelick/skills fixing-accessibility fixing-motion-performance
 
 for marketplace in \
   anthropics/claude-plugins-official \

@@ -33,6 +33,7 @@ Needs `bash`, `git`, `python3`, Node.js for `npx`, and the `claude` CLI for plug
 | :-- | :-- | :-- |
 | `agents/AGENTS.md` | `~/.agents/AGENTS.md`, then `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.config/opencode/AGENTS.md` | link |
 | `agents/DESIGN.md` | `~/.agents/DESIGN.md` | link |
+| `agents/UI.md` | `~/.agents/UI.md` | link |
 | `agents/templates/` | `~/.agents/templates` | link |
 | `claude/statusline-command.py` | `~/.claude/statusline-command.py` | link |
 | `claude/rules/pstack-models.md` | `~/.claude/rules/pstack-models.md` | link |
@@ -63,9 +64,13 @@ name private repos.
 | `build-design-system`, `migrate-design-system` | making a design system, moving an app onto one | [design.how](https://design.how) |
 | `token-mapping`, `component-docs` | token audits, component docs | [design.how](https://design.how) |
 | `make-logo`, `make-font`, `make-motion` | logos, fonts, product videos | [design.how](https://design.how) |
+| `better-typography`, `better-writing` | type and interface copy | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) |
+| `emil-design-eng` | interaction polish | [emilkowalski/skills](https://github.com/emilkowalski/skills) |
+| `interface-design` | dashboards and app UI | [interface-design](https://interface-design.dev) |
+| `transitions-dev` | ready CSS transitions | [transitions.dev](https://transitions.dev/skill) |
+| `fixing-accessibility`, `fixing-motion-performance` | pre-ship fixes | [ibelick/skills](https://github.com/ibelick/skills) |
 | `find-skills` | finding more skills | [skills](https://github.com/vercel-labs/skills) |
 | `quiet-md` | my Quiet notes library | [quiet-md](https://github.com/s1dashu/quiet-md) |
-| `napkin` | a small per-repo runbook | [napkin](https://github.com/blader/napkin) |
 
 ## Claude Code plugins
 
