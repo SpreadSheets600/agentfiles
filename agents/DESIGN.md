@@ -1,6 +1,6 @@
 # Global design guide
 
-My default for any UI. Order of authority: what I ask for in the chat, then the project's `DESIGN.md`, then this file, then any design skill. Skills supply method and checks. Where one bans glass, rounding, symmetry or bento, this file wins.
+My default for my own apps and dashboards. Order of authority: what I ask for in the chat, then the project's `DESIGN.md`, then the existing UI's conventions, then this file, then any design skill. For other products, propose a direction first. Skills supply method and checks. Where one bans glass, rounding, symmetry or bento, this file wins.
 
 ## Character
 
@@ -29,6 +29,9 @@ Change `--hue` and `--accent` per product and keep the rest. Every neutral share
   --text: light-dark(oklch(0.22 0.01 var(--hue)), oklch(0.94 0.004 var(--hue)));
   --muted: light-dark(oklch(0.47 0.012 var(--hue)), oklch(0.74 0.008 var(--hue)));
   --line: light-dark(oklch(0.22 0.01 var(--hue) / 0.1), oklch(1 0 0 / 0.09));
+  --accent: light-dark(oklch(0.5 0.14 var(--hue)), oklch(0.75 0.12 var(--hue)));
+  --danger: light-dark(oklch(0.5 0.18 27), oklch(0.72 0.15 27));
+  --success: light-dark(oklch(0.48 0.11 150), oklch(0.75 0.12 150));
   --glass: light-dark(oklch(0.985 0.002 var(--hue) / 0.88), oklch(0.19 0.007 var(--hue) / 0.88));
   --glass-edge: light-dark(oklch(1 0 0 / 0.7), oklch(1 0 0 / 0.07));
 

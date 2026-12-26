@@ -5,6 +5,7 @@ The current truth about this project. Under 100 lines. Edit in place, never appe
 - **Goal:**
 - **Users:**
 - **Out of scope:**
+- **Run / test / check:**
 
 ## Where things are
 
