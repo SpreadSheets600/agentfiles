@@ -94,9 +94,9 @@ name private repos.
   <img src=".github/images/t3-code.png" alt="T3 Code with the Cloudbreaker Cosmos theme and my frontend, showing demo data: dark flower background glowing through glass panels, CPU, memory and disk rings in one row, a finished turn card, and a smiling character for the agent" width="100%"/>
 </div>
 
-`install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo at 15%
-opacity with a light blur, crimson accents, restyled usage panels, and glass that lets
-the flowers glow through. The CPU, memory and disk rings turn amber from 85%.
+`install.sh` copies the **Cloudbreaker Cosmos** theme: my own flower photo, dimmed
+and lightly blurred with the green turned to near-black, crimson accents, restyled usage
+panels, and black glass that lets the flowers glow through. The CPU, memory and disk rings turn amber from 85%.
 
 1. Pick **Cloudbreaker Cosmos** in **Settings → Appearance**.
 2. Open a thread, right-click the thread details card and tick **Machine load**,
