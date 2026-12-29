@@ -48,6 +48,10 @@ The repo's existing tools win. For new or unconfigured projects:
 - Before building UI, read `~/.agents/UI.md` for approved component and icon libraries.
 - One design skill per task, if installed: `design-taste-frontend` for new UI, `unslop` for existing UI that looks generic, `ui-review` before shipping.
 - With no set direction, propose one in two sentences and wait for my OK.
+- For any UI, unless I say otherwise (these win over `~/.agents/DESIGN.md`):
+  - **Spacing:** group by closeness. Small gap between related elements (such as 8px), clearly larger between groups (such as 20px), and the same few values everywhere.
+  - **Alignment:** as few invisible vertical lines as possible. Share one left edge, one right edge and at most one text edge after icons. Center items in a row on each other.
+  - **Typography:** at most three font sizes, three weights and three text colors.
 
 ## Project docs
 
