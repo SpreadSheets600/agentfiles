@@ -84,3 +84,4 @@ Put lasting facts there instead of repeating them in chat. A fact lives in one f
 - Run the narrowest relevant tests, linter and type check.
 - Read the final diff against the base branch. Remove debug code, narrating comments and scope creep.
 - Finish in 1–3 sentences: what changed, what was checked, what wasn't, and Git or PR status.
+- Below that, end with a short section that teaches me the change: 2–4 plain bullets with a little background. For a fix, **Problem** (what was wrong and what caused it) and **Fix** (what changed and why that solves it). For anything else changed or built, **Why** and **How**.
