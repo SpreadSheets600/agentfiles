@@ -53,10 +53,10 @@ name private repos.
 ## How it works
 
 - **Rules:** `AGENTS.md` loads in every session, so it stays short. A project's own file wins.
-- **Workers:** in Claude Code the main model (Opus) plans and reviews, `builder` (Sonnet) writes code and `helper` (Haiku) does small jobs.
+- **Workers:** in Claude Code the main model (Sonnet) plans and reviews, `builder` (Sonnet) writes code and `helper` (Haiku) does small jobs.
 - **Design:** `DESIGN.md` is read only for UI work and outranks design skills.
 - **Project memory:** lasting projects keep `CONTEXT.md`, `RESEARCH.md` and `DESIGN.md`, started from `agents/templates/`.
-- **Tokens:** Claude Code compacts at 400k tokens, and shell output over 12,000 characters goes to a file.
+- **Tokens:** Claude Code compacts at 200k tokens, and shell output over 12,000 characters goes to a file.
   Design-system, `make-*` and `find-skills` skills run only from their slash command in Claude Code, so they add nothing to a new session.
 
 ## Skills
