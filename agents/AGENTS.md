@@ -15,12 +15,35 @@ My defaults for every project. A repo's own AGENTS.md or CLAUDE.md wins where th
 - Small change: inspect, edit, verify. Large or risky change: share a short phased plan first.
 - Settle what you can from the repo. If intent, scope, behavior, data shape or look is still a guess, ask all such questions at once, before coding, each with your recommended answer. State minor assumptions.
 - Never say a check, test or Git action ran unless it did.
+- For three or more steps, keep a task list and check it against my request before finishing.
+- In Claude Code, the main model plans and reviews, and delegates building to the `builder` subagent and small jobs to `helper`.
+
+## Skills by task
+
+Load a skill when its task starts, if installed. Load only what the task needs.
+
+| Task | Skill |
+| --- | --- |
+| Any code: write, fix, refactor, pick a dependency | `ponytail`, level full |
+| Hard bug or slowdown | `diagnosing-bugs` |
+| UI | the Design section below |
+| Review of a diff | `ponytail-review` |
+
+Ponytail makes the code smaller. It never trims design quality, accessibility, tests or anything I asked for.
+
+## Learning
+
+- Read `~/.agents/LESSONS.md` before the first edit of a session.
+- When I correct you, or a wrong assumption costs a retry, record the lesson: there if it applies everywhere, in the project's `CONTEXT.md` if not. Never record secrets or private data.
+- Edit this file only at `~/.agents/AGENTS.md`, then run `~/.agents/setup.ps1`: it copies the file to every agent and installs missing tools, skills and plugins. Add new ones to that script. Run it with `-Check` to only report.
 
 ## Context
 
 - Find with `rg`, then read only the lines you need. Skip lockfiles, build output, generated and vendored files.
 - Keep command output short: quiet flags, only the failures, long logs to a file you then search.
-- Use subagents only for separable work with bulky output, and have them return conclusions, not dumps.
+- Run independent lookups in parallel. Reuse what this thread already read unless the file changed.
+- After two failed attempts at the same fix, stop and find the cause before trying again.
+- Beyond that delegation, use subagents only for separable work with bulky output, and have them return conclusions, not dumps.
 - When an unrelated task starts in a long thread, suggest a new thread and offer a short handoff.
 
 ## Code
@@ -45,9 +68,10 @@ The repo's existing tools win. For new or unconfigured projects:
 ## Design
 
 - An existing UI's design system wins: match it. A project's `DESIGN.md` comes first. Read `~/.agents/DESIGN.md` only for visual work on my own apps and dashboards; it outranks design skills there.
-- Before building UI, read `~/.agents/UI.md` for approved component and icon libraries.
+- Any app with a UI starts from the libraries in `~/.agents/UI.md`: read it before the first component and adapt a listed one before writing your own. Skip this only when I say so or the repo already has a component system.
+- Taste holds from first draft to last fix: after each UI change, look at the rendered screen and run the checks in the design guide that applies, then fix what fails.
 - One design skill per task, if installed: `design-taste-frontend` for new UI, `unslop` for existing UI that looks generic, `ui-review` before shipping.
-- With no set direction, propose one in two sentences and wait for my OK.
+- With no set direction, propose one in two sentences and wait for my OK: the question the main screen answers, and the real object that shapes its layout and interaction.
 - For any UI, unless I say otherwise (these win over `~/.agents/DESIGN.md`):
   - **Spacing:** group by closeness. Small gap between related elements (such as 8px), clearly larger between groups (such as 20px), and the same few values everywhere.
   - **Alignment:** as few invisible vertical lines as possible. Share one left edge, one right edge and at most one text edge after icons. Center items in a row on each other.

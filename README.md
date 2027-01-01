@@ -20,6 +20,8 @@ cd ~/agentfiles
 ./skills.sh               # install skills and plugins from their sources
 ```
 
+On Windows, copy `agents/` to `~/.agents` and run `~/.agents/setup.ps1`.
+
 Replaced files are kept in `~/.local/state/agentfiles-backups/<timestamp>/`.
 Needs `bash`, `git`, `python3`, Node.js for `npx`, and the `claude` CLI for plugins.
 
@@ -35,6 +37,9 @@ Needs `bash`, `git`, `python3`, Node.js for `npx`, and the `claude` CLI for plug
 | `agents/DESIGN.md` | `~/.agents/DESIGN.md` | link |
 | `agents/UI.md` | `~/.agents/UI.md` | link |
 | `agents/templates/` | `~/.agents/templates` | link |
+| `agents/LESSONS.md` | `~/.agents/LESSONS.md` | link |
+| `agents/setup.ps1` | `~/.agents/setup.ps1` | link |
+| `claude/agents/` | `~/.claude/agents` | link |
 | `claude/statusline-command.py` | `~/.claude/statusline-command.py` | link |
 | `claude/rules/pstack-models.md` | `~/.claude/rules/pstack-models.md` | link |
 | `claude/settings.json` | `~/.claude/settings.json` | merge, other keys stay |
@@ -48,9 +53,10 @@ name private repos.
 ## How it works
 
 - **Rules:** `AGENTS.md` loads in every session, so it stays short. A project's own file wins.
+- **Workers:** in Claude Code the main model (Opus) plans and reviews, `builder` (Sonnet) writes code and `helper` (Haiku) does small jobs.
 - **Design:** `DESIGN.md` is read only for UI work and outranks design skills.
 - **Project memory:** lasting projects keep `CONTEXT.md`, `RESEARCH.md` and `DESIGN.md`, started from `agents/templates/`.
-- **Tokens:** Claude Code compacts at 200k tokens, and shell output over 12,000 characters goes to a file.
+- **Tokens:** Claude Code compacts at 400k tokens, and shell output over 12,000 characters goes to a file.
   Design-system, `make-*` and `find-skills` skills run only from their slash command in Claude Code, so they add nothing to a new session.
 
 ## Skills
@@ -65,7 +71,7 @@ name private repos.
 | `token-mapping`, `component-docs` | token audits, component docs | [design.how](https://design.how) |
 | `make-logo`, `make-font`, `make-motion` | logos, fonts, product videos | [design.how](https://design.how) |
 | `better-typography`, `better-writing` | type and interface copy | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) |
-| `emil-design-eng` | interaction polish | [emilkowalski/skills](https://github.com/emilkowalski/skills) |
+| `emil-design-eng`, `improve-animations`, `gestures` and other motion and UI skills | interaction polish | [emilkowalski/skills](https://github.com/emilkowalski/skills) |
 | `interface-design` | dashboards and app UI | [interface-design](https://interface-design.dev) |
 | `transitions-dev` | ready CSS transitions | [transitions.dev](https://transitions.dev/skill) |
 | `fixing-accessibility`, `fixing-motion-performance` | pre-ship fixes | [ibelick/skills](https://github.com/ibelick/skills) |

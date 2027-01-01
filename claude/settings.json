@@ -2,7 +2,7 @@
   "permissions": {
     "defaultMode": "auto"
   },
-  "model": "sonnet",
+  "model": "opus",
   "statusLine": {
     "type": "command",
     "command": "python3 ~/.claude/statusline-command.py"
@@ -28,7 +28,7 @@
       }
     }
   },
-  "autoUpdatesChannel": "stable",
+  "autoUpdatesChannel": "latest",
   "timeFormat": "12-hour",
   "theme": "auto",
   "attribution": false,
@@ -43,5 +43,8 @@
     "make-motion": "user-invocable-only",
     "migrate-design-system": "user-invocable-only",
     "token-mapping": "user-invocable-only"
+  },
+  "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"
   }
 }

@@ -124,7 +124,7 @@ printf '\n\033[1mAgentfiles installer\033[0m\n'
 printf 'repo:   %s\n' "$REPO_DIR"
 printf 'backup: %s\n\n' "$BACKUP_DIR"
 
-for name in AGENTS.md DESIGN.md UI.md templates; do
+for name in AGENTS.md DESIGN.md UI.md LESSONS.md setup.ps1 templates; do
   link_path "$REPO_DIR/agents/$name" "$HOME/.agents/$name"
 done
 
@@ -134,6 +134,9 @@ done
 
 link_path "$REPO_DIR/claude/statusline-command.py" "$HOME/.claude/statusline-command.py"
 link_path "$REPO_DIR/claude/rules/pstack-models.md" "$HOME/.claude/rules/pstack-models.md"
+for name in builder helper; do
+  link_path "$REPO_DIR/claude/agents/$name.md" "$HOME/.claude/agents/$name.md"
+done
 merge_claude_settings
 
 if [[ -e $HOME/.codex/config.toml ]]; then

@@ -15,6 +15,21 @@ Calm, minimal, clean, rounded, symmetric. It should feel quiet at first glance a
 
 One signature leads per screen. The others stay in support or stay out.
 
+## Concept first
+
+Settle this before any layout. A list of data ("spending, upcoming, categories") only ever produces a grid of cards.
+
+1. **Question:** write the one question the user opens the screen to answer, in their words and at their moment. "How much must I keep until payday?", not "monthly spending".
+2. **Answer:** the largest thing on screen states the answer, not the data behind it. "Free after 4pm", not "Today's schedule".
+3. **Reference:** pick a real object from the product's world, such as a calculator, receipt or calendar. A good one decides the layout, type, interaction and motion. If it only gives colors, pick another. It shapes the structure. The character above still sets the finish.
+4. **Directions:** when showing options, keep the same real data in each and change the reference. The same layout in new colors is one direction.
+5. **Moments:** list the states where the question changes, such as all paid, first run or the day before a deadline, and change the answer and its words to fit. Never leave a dead $0.00.
+
+### Redesigning an existing screen
+
+- **Before:** list every action, data source and state, including empty. After, every one still works, or I agreed to drop it.
+- **Compare directions by task:** finish the same real task in each, such as canceling a trial before it renews. Is the deadline visible, the action findable, the result clear, and does the total update?
+
 ## Tokens
 
 Change `--hue` and `--accent` per product and keep the rest. Every neutral shares one hue. Add a token instead of hardcoding a value.
@@ -131,5 +146,6 @@ Render at 375px and 1440px in each theme and look at the result. Then confirm:
 3. Text contrast is at least 4.5:1, including on glass.
 4. It works with only the keyboard and with long or missing content.
 5. Nothing on the Never list slipped in.
+6. Swap test: change the labels to another kind of app. If the screen still makes sense, the design is a template: go back to the reference.
 
 Fix what fails, then name anything left unchecked.
