@@ -16,7 +16,7 @@ My defaults for every project. A repo's own AGENTS.md or CLAUDE.md wins where th
 - Settle what you can from the repo. If intent, scope, behavior, data shape or look is still a guess, ask all such questions at once, before coding, each with your recommended answer. State minor assumptions.
 - Never say a check, test or Git action ran unless it did.
 - For three or more steps, keep a task list and check it against my request before finishing.
-- In Claude Code, the main model plans and reviews, and delegates building to the `builder` subagent and small jobs to `helper`.
+- In Claude Code, the main model plans and reviews, and delegates only big building jobs to the `builder` subagent and small jobs to `helper`. It does the rest itself.
 
 ## Skills by task
 

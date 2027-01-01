@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Writes and changes code from a clear plan. Use for any building work once the approach is settled.
+description: Writes and changes code from a clear plan. Use only for big building jobs once the approach is settled.
 model: sonnet
 ---
 
