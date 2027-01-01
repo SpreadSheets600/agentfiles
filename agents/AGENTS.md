@@ -87,6 +87,12 @@ For a project that will outlive one session, keep these at the repo root. Start 
 
 Put lasting facts there instead of repeating them in chat. A fact lives in one file.
 
+When a project has no such setup, propose one the ICM way (https://github.com/RinDig/Interpretable-Context-Methodology) and show me the plan before creating or moving files:
+
+- A short `CLAUDE.md` that says what to read, and when.
+- For work done in steps (writing, research, content): numbered folders such as `01-research/`, each with a `CONTEXT.md` giving its inputs, process and outputs.
+- In a code repo, source stays where it is: add only `CLAUDE.md` and `CONTEXT.md`.
+
 ## Security
 
 - Never hardcode, log or commit secrets.
